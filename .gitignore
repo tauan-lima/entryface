@@ -36,3 +36,9 @@ yarn-error.log*
 # Misc
 .DS_Store
 *.pem
+
+# Prisma Client gerado (rode `bun run db:generate`)
+apps/api/src/generated
+
+# Modelos do face-api copiados de node_modules (rode `bun run models:copy` no apps/web)
+apps/web/public/models
