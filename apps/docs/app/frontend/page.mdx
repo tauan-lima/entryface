@@ -1,0 +1,111 @@
+export const metadata = { title: "Frontend" };
+
+# Frontend (`apps/web`)
+
+Next.js 16 com App Router, React 19, Tailwind CSS 4 e componentes do shadcn/ui (preset Nova, base Radix). Todo o texto da interface está em português.
+
+## Rotas
+
+| Rota | Tela | Acesso |
+| --- | --- | --- |
+| `/` | Apresentação, com links para entrar e criar conta | Público |
+| `/register` | Cadastro em 2 passos: dados e PIN, depois o rosto | Só sem sessão |
+| `/login` | Email, depois rosto ou PIN | Só sem sessão |
+| `/vault` | Cofre de senhas | Só com sessão |
+
+Com sessão ativa, `/login` e `/register` redirecionam para `/vault`. Sem sessão, `/vault` redireciona para `/login`. Essa proteção é só de navegação: quem protege os dados de verdade é a API, que exige o JWT em todas as rotas do cofre.
+
+## Reconhecimento facial
+
+| Arquivo | Papel |
+| --- | --- |
+| `lib/face/engine.ts` | Carrega o face-api e os modelos uma vez só (import dinâmico, fora do SSR). Usa WebGL e cai para CPU se precisar. |
+| `lib/face/descriptor.ts` | Funções puras: média das amostras e mensagens de erro da câmera |
+| `components/face/face-camera.tsx` | Webcam, guia oval, status ao vivo, barra de progresso e captura |
+| `scripts/copy-face-models.ts` | Copia os modelos para `public/models` antes do `dev` e do `build` |
+
+Modelos usados (cerca de 6,7 MB no total):
+
+- `tiny_face_detector`: encontra o rosto, é leve e rápido.
+- `face_landmark_68`: pontos do rosto, usados para alinhar antes do reconhecimento.
+- `face_recognition`: gera o descriptor de 128 números.
+
+Comportamento do `FaceCamera`:
+
+- A cada 400 ms conta quantos rostos aparecem e mostra o status: procurando, rosto detectado ou mais de um rosto.
+- O botão de captura só fica ativo com exatamente um rosto.
+- A captura junta várias amostras (5 no cadastro, 3 no login) e devolve a média.
+- Se a câmera não puder ser usada, mostra o motivo: permissão negada, nenhuma câmera, câmera em uso ou contexto inseguro. No login, isso troca a tela sozinho para o PIN.
+- A câmera é desligada quando o componente sai da tela.
+
+## Sessão
+
+| Arquivo | Papel |
+| --- | --- |
+| `lib/api.ts` | Cliente HTTP: URL base, header `Authorization`, `ApiError` com `details` e `retryAfterSeconds` |
+| `lib/session-store.ts` | Sessão (token, expiração e usuário) no `localStorage` |
+| `lib/session.tsx` | Hook `useSession` via `useSyncExternalStore` e `SessionWatcher` |
+
+- A sessão é sincronizada entre abas: sair em uma aba sai em todas.
+- O `SessionWatcher` encerra a sessão quando o JWT expira e quando a API responde 401 em uma requisição autenticada.
+- No servidor a sessão é "desconhecida". As telas protegidas mostram um skeleton até o navegador ler o `localStorage`, o que evita erros de hidratação.
+
+## Cofre
+
+| Arquivo | Papel |
+| --- | --- |
+| `lib/vault-api.ts` | Cliente tipado das rotas `/vault` |
+| `lib/use-vault.ts` | Carrega entradas, categorias e tags; `useDebouncedValue` para a busca |
+| `components/vault/vault-view.tsx` | Tela principal: busca, filtros, lista e estados vazio/erro/carregando |
+| `components/vault/entry-card.tsx` | Card de cada senha: copiar, mostrar, editar e excluir |
+| `components/vault/entry-form-dialog.tsx` | Criar e editar senhas |
+| `components/vault/password-generator.tsx` | Gerador de senhas embutido no formulário |
+| `components/vault/category-manager-dialog.tsx` | Criar, renomear e excluir categorias |
+| `components/vault/tags-input.tsx` | Campo de tags (Enter ou vírgula adiciona) |
+
+Detalhes de comportamento:
+
+- A busca espera 300 ms depois da última tecla antes de chamar a API.
+- Enquanto uma nova busca carrega, a lista anterior continua visível.
+- A listagem não traz senhas. "Mostrar senha" e "Copiar senha" buscam o detalhe na hora, e a senha revelada some sozinha depois de 15 segundos.
+- Clicar numa tag do card filtra o cofre por ela.
+- Excluir uma senha pede confirmação.
+
+### Gerador de senhas (`lib/password-generator.ts`)
+
+- Usa `crypto.getRandomValues` com *rejection sampling*, para que nenhum caractere seja mais provável que outro.
+- Garante pelo menos um caractere de cada tipo escolhido e embaralha o resultado (Fisher-Yates).
+- Tamanho de 8 a 64 (padrão 20); minúsculas, maiúsculas, números e símbolos; opção de evitar caracteres parecidos (0/O, 1/l/I).
+- `estimateStrength` estima a força pela entropia e alimenta o medidor de 5 níveis. É uma indicação visual, não uma auditoria.
+
+## Acessibilidade
+
+- Campos com `label`, erros ligados por `aria-describedby` e marcados com `aria-invalid`.
+- Status da câmera e mensagens dinâmicas em regiões `aria-live`.
+- Botões só com ícone têm `aria-label`.
+- PIN mascarado com "•", mas o campo continua acessível ao leitor de tela.
+- Tema claro/escuro seguindo o sistema, com alternância no cabeçalho do cofre.
+
+> Validar conformidade com WCAG exige teste manual com tecnologias assistivas. Os itens acima são boas práticas aplicadas, não uma certificação.
+
+## Testes
+
+```sh
+cd apps/web
+bun test
+```
+
+| Arquivo | O que cobre |
+| --- | --- |
+| `api.test.ts` | Headers, query string, erros, 401 global, API fora do ar, 204 |
+| `session-store.test.ts` | Salvar, expirar, conteúdo corrompido, notificação |
+| `descriptor.test.ts` | Média das amostras e mensagens de erro |
+| `face-camera.test.tsx` | Captura com um rosto, bloqueio com dois, permissão negada |
+| `register-flow.test.tsx` | Validação dos dados do cadastro |
+| `login-flow.test.tsx` | Login facial, troca para PIN, câmera indisponível, bloqueio 429 |
+| `password-generator.test.ts` | Tamanho, conjuntos, ambíguos, unicidade, distribuição, força, tags |
+| `vault-view.test.tsx` | Lista sem senha, revelar, busca, filtro por tag, criar com o gerador, excluir |
+
+Configuração em `bunfig.toml`: o `tests/setup` registra o happy-dom e limpa o DOM e o `localStorage` entre os testes.
+
+O motor facial e a webcam são simulados em `tests/mocks/face.ts`. O `mock.module` do Bun vale para o processo inteiro, então mocks de módulos compartilhados ficam num lugar só. Para o cliente da API os testes usam `spyOn`, restaurado ao final.

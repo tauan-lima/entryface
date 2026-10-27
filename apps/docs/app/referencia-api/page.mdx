@@ -1,0 +1,235 @@
+export const metadata = { title: "Referência da API" };
+
+# Referência da API
+
+URL base em desenvolvimento: `http://localhost:3001`. Todas as requisições e respostas usam JSON.
+
+## Convenções
+
+- Rotas de `/vault` e `GET /auth/me` exigem o header `Authorization: Bearer TOKEN`.
+- O `userId` vem sempre do token, nunca do corpo ou da URL.
+- Um recurso de outro usuário responde **404**, como se não existisse.
+- Requisições acima de 64 KB respondem **413**.
+
+### Formato dos erros
+
+```json
+{ "error": "Mensagem para o usuário" }
+```
+
+Erros de validação (**400**) trazem também os campos:
+
+```json
+{
+  "error": "Dados inválidos",
+  "details": [{ "path": "email", "message": "Email inválido" }]
+}
+```
+
+| Status | Quando |
+| --- | --- |
+| 400 | Dados inválidos ou JSON malformado |
+| 401 | Sem token, token inválido/expirado ou credenciais erradas |
+| 404 | Rota ou recurso não encontrado (ou de outro usuário) |
+| 409 | Conflito: email ou nome de categoria já existe |
+| 413 | Corpo da requisição muito grande |
+| 429 | Conta bloqueada por tentativas falhas |
+| 500 | Erro interno (sem detalhes na resposta; detalhes só no log) |
+
+## Saúde
+
+### `GET /health`
+
+```json
+200 { "status": "ok" }
+```
+
+## Autenticação
+
+### `POST /auth/register`
+
+```json
+{
+  "name": "Maria Silva",
+  "email": "maria@example.com",
+  "pin": "123456",
+  "faceDescriptor": [0.012, -0.087, "... 128 números"]
+}
+```
+
+| Campo | Regra |
+| --- | --- |
+| `name` | 2 a 80 caracteres |
+| `email` | Email válido; espaços removidos e convertido para minúsculas |
+| `pin` | Exatamente 6 dígitos |
+| `faceDescriptor` | Array com 128 números finitos entre -10 e 10 |
+
+Respostas:
+
+```json
+201 {
+  "token": "eyJhbGciOi...",
+  "expiresIn": 3600,
+  "user": { "id": "cm...", "email": "maria@example.com", "name": "Maria Silva", "createdAt": "..." }
+}
+409 { "error": "Este email já está cadastrado" }
+```
+
+### `POST /auth/login/face`
+
+```json
+{ "email": "maria@example.com", "faceDescriptor": ["... 128 números"] }
+```
+
+```json
+200 { "token": "...", "expiresIn": 3600, "user": { "...": "..." } }
+401 { "error": "Rosto não reconhecido" }
+429 { "error": "Muitas tentativas falhas. Tente novamente mais tarde.", "retryAfterSeconds": 900 }
+```
+
+O 401 é igual para email inexistente e rosto diferente, para não revelar quais emails estão cadastrados. O 429 vem com o header `Retry-After`.
+
+### `POST /auth/login/pin`
+
+```json
+{ "email": "maria@example.com", "pin": "123456" }
+```
+
+```json
+200 { "token": "...", "expiresIn": 3600, "user": { "...": "..." } }
+401 { "error": "Email ou PIN inválidos" }
+429 { "error": "...", "retryAfterSeconds": 900 }
+```
+
+### `GET /auth/me`
+
+Requer token.
+
+```json
+200 { "user": { "id", "email", "name", "createdAt" } }
+401 { "error": "Não autenticado" }
+401 { "error": "Sessão inválida ou expirada" }
+```
+
+## Entradas do cofre
+
+### `GET /vault/entries`
+
+Query opcional, combinável: `search` (título, usuário ou URL, sem diferenciar maiúsculas), `categoryId` e `tag`.
+
+```http
+GET /vault/entries?search=git&tag=dev
+```
+
+A listagem não traz a senha nem as anotações:
+
+```json
+200 {
+  "entries": [
+    {
+      "id": "cm...",
+      "title": "GitHub",
+      "username": "maria",
+      "url": "https://github.com",
+      "tags": ["dev"],
+      "hasNotes": true,
+      "category": { "id": "cm...", "name": "Trabalho" },
+      "createdAt": "...",
+      "updatedAt": "..."
+    }
+  ]
+}
+```
+
+Ordenação: título (A-Z) e, em caso de empate, a mais recente primeiro.
+
+### `GET /vault/entries/:id`
+
+Detalhe com a senha e as anotações decifradas.
+
+```json
+200 { "entry": { "...resumo": "...", "password": "S3nh@", "notes": "texto ou null" } }
+404 { "error": "Entrada não encontrada" }
+```
+
+### `POST /vault/entries`
+
+```json
+{
+  "title": "GitHub",
+  "username": "maria",
+  "url": "github.com",
+  "password": "S3nh@-Sup3r-Secreta!",
+  "notes": "códigos de recuperação",
+  "tags": ["Dev", "git"],
+  "categoryId": null
+}
+```
+
+| Campo | Regra |
+| --- | --- |
+| `title` | Obrigatório, até 120 caracteres |
+| `username` | Opcional, até 254 caracteres |
+| `url` | Opcional; só `http` ou `https`. Sem protocolo, recebe `https://` |
+| `password` | Obrigatória, até 1024 caracteres |
+| `notes` | Opcional, até 10.000 caracteres |
+| `tags` | Até 10, cada uma com até 30 caracteres; viram minúsculas e sem duplicatas |
+| `categoryId` | Opcional; precisa ser uma categoria do próprio usuário |
+
+Campos de texto vazios viram `null`.
+
+```json
+201 { "entry": { "...detalhe completo": "..." } }
+404 { "error": "Categoria não encontrada" }
+```
+
+### `PUT /vault/entries/:id`
+
+Atualização parcial: envie só os campos que mudam. Mesmas regras do `POST`.
+
+```json
+{ "password": "nova-senha", "notes": "" }
+```
+
+```json
+200 { "entry": { "...": "..." } }
+404 { "error": "Entrada não encontrada" }
+```
+
+### `DELETE /vault/entries/:id`
+
+```txt
+204 (sem corpo)
+404 { "error": "Entrada não encontrada" }
+```
+
+## Categorias
+
+| Método | Rota | Corpo | Resposta |
+| --- | --- | --- | --- |
+| `GET` | `/vault/categories` | - | `200 { categories: [{ id, name, entryCount }] }` |
+| `POST` | `/vault/categories` | `{ "name": "Trabalho" }` | `201 { category }` ou `409` |
+| `PUT` | `/vault/categories/:id` | `{ "name": "Empresa" }` | `200 { category }`, `404` ou `409` |
+| `DELETE` | `/vault/categories/:id` | - | `204` ou `404` |
+
+O nome tem de 1 a 40 caracteres e é único por usuário. Excluir uma categoria deixa as entradas dela sem categoria.
+
+## Tags
+
+### `GET /vault/tags`
+
+Tags derivadas das entradas do usuário, em ordem alfabética:
+
+```json
+200 { "tags": [{ "name": "dev", "count": 2 }, { "name": "financas", "count": 1 }] }
+```
+
+## Exemplo com curl
+
+```sh
+TOKEN=$(curl -s -X POST localhost:3001/auth/login/pin \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"maria@example.com","pin":"123456"}' | jq -r .token)
+
+curl -s localhost:3001/vault/entries?search=git -H "Authorization: Bearer $TOKEN"
+```

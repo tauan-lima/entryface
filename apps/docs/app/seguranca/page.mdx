@@ -1,0 +1,69 @@
+export const metadata = { title: "Segurança" };
+
+# Segurança
+
+O EntryFace é um projeto de estudo. As medidas abaixo seguem boas práticas, mas o sistema não passou por auditoria. Leia as limitações conhecidas, no fim desta página, antes de guardar senhas reais.
+
+## Dados biométricos
+
+- A imagem da webcam nunca sai do navegador. Só o descriptor (128 números) é enviado.
+- O descriptor é guardado cifrado com AES-256-GCM, porque é um dado biométrico (sensível pela LGPD).
+- O descriptor nunca aparece nas respostas da API nem nos logs.
+
+## Credenciais
+
+- O PIN é guardado com argon2id (`Bun.password`), nunca em texto.
+- Login com email inexistente gasta o mesmo tempo de um login real e devolve a mesma mensagem, para não revelar quais emails estão cadastrados.
+- Depois de 5 falhas seguidas (rosto ou PIN), a conta fica bloqueada por 15 minutos. Os valores são configuráveis.
+- O contador de falhas é incrementado de forma atômica no banco, o que evita burlar o limite com requisições em paralelo.
+
+## Sessão
+
+- JWT HS256 assinado com `JWT_SECRET` (mínimo de 32 caracteres), válido por 1 hora.
+- Tokens adulterados, expirados ou assinados com outro segredo são rejeitados (há testes para os três casos).
+- O web encerra a sessão ao expirar o token ou ao receber 401.
+
+## Senhas do cofre
+
+- Senha e anotações são cifradas com AES-256-GCM antes de ir para o banco.
+- Cada operação usa um IV aleatório de 12 bytes. A *auth tag* de 16 bytes faz qualquer alteração no dado cifrado ser detectada.
+- A listagem nunca devolve senhas. Elas só são decifradas no detalhe de uma entrada.
+- Na tela, a senha revelada some sozinha depois de 15 segundos.
+- O gerador de senhas usa `crypto.getRandomValues`, nunca `Math.random`.
+
+## Isolamento entre usuários
+
+- Toda consulta do cofre filtra por `userId`, que vem do token.
+- Um usuário que tenta acessar a entrada ou categoria de outro recebe 404, sem saber se o recurso existe.
+- Não é possível colocar uma entrada numa categoria de outro usuário.
+
+## API
+
+- CORS liberado só para a origem do web (`WEB_ORIGIN`).
+- Headers de segurança com `secureHeaders` do Hono.
+- Limite de 64 KB por requisição.
+- Toda entrada é validada com Zod. URLs só aceitam `http` e `https`, o que bloqueia links `javascript:`.
+- Erros internos devolvem uma mensagem genérica. O detalhe fica só no log do servidor.
+- Variáveis de ambiente são validadas na inicialização.
+
+## Infraestrutura
+
+- Os containers da API e do web rodam com usuário sem privilégios (`bun` e `node`).
+- Os arquivos `.env` ficam fora do git e fora das imagens Docker (`.dockerignore`).
+- As dependências estão fixadas em versão exata.
+
+## Limitações conhecidas
+
+| Limitação | Impacto | Possível evolução |
+| --- | --- | --- |
+| Sem *liveness detection* | Uma foto ou vídeo do usuário pode passar no login facial | Serviço com prova de vida (ex.: AWS Rekognition Face Liveness) ou desafios como piscar e virar o rosto |
+| A API aceita qualquer descriptor | Quem obtiver o vetor de uma pessoa pode reproduzi-lo sem a câmera. O descriptor fica cifrado no banco, mas trafega na requisição. | Captura e verificação no servidor, ou um segundo fator |
+| PIN de 6 dígitos | Espaço pequeno; a proteção depende do bloqueio por conta | Senha mestra mais longa |
+| Criptografia no servidor | Quem tiver o banco **e** a `VAULT_ENCRYPTION_KEY` lê tudo | Modelo *zero-knowledge*, com chave derivada no navegador |
+| JWT no `localStorage` | Um XSS conseguiria ler o token | Cookie `httpOnly` com proteção CSRF |
+| Sem revogação de token | Um token vazado vale até expirar (1 h) | Lista de revogação ou sessões no banco |
+| Sem rotação de chave | Trocar a `VAULT_ENCRYPTION_KEY` deixa os dados ilegíveis | Re-cifrar usando o prefixo de versão `v1:` |
+| Bloqueio só por conta | Não há limite por IP | Rate limit por IP na frente da API |
+| Webcam exige HTTPS fora do `localhost` | Acesso pela rede não funciona em HTTP | Proxy reverso com TLS |
+
+> Faça backup da `VAULT_ENCRYPTION_KEY`. Sem ela, nenhuma senha ou rosto salvo pode ser recuperado.

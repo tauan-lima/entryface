@@ -1,0 +1,148 @@
+export const metadata = { title: "Histórico de construção" };
+
+# Histórico de construção
+
+Registro do passo a passo da construção do EntryFace: o que foi feito em cada etapa, as decisões tomadas e os problemas encontrados no caminho.
+
+## Decisões iniciais
+
+| Pergunta | Escolha |
+| --- | --- |
+| Onde roda o reconhecimento facial | 100% no navegador com face-api; só o descriptor vai para a API |
+| Fatores de login | Rosto, com PIN como alternativa |
+| Backend | Hono + Bun em `apps/api` |
+| Banco | PostgreSQL |
+| Criptografia do cofre | AES-256-GCM no servidor, chave em variável de ambiente |
+| Sessão | JWT |
+| Escopo do cofre | Campos básicos, categorias, tags, busca e gerador de senhas |
+
+## Etapas
+
+- [x] 1. Scaffold da API (Hono + Bun) com healthcheck
+- [x] 2. Tailwind e shadcn/ui no web
+- [x] 3. Prisma + PostgreSQL + schema
+- [x] 4. Cadastro (`POST /auth/register`)
+- [x] 5. Login facial, login por PIN e JWT
+- [x] 6. Tela de cadastro facial
+- [x] 7. Tela de login e sessão
+- [x] 8. CRUD do cofre com AES-256-GCM
+- [x] 9. Categorias, tags e busca
+- [x] 10. Interface do cofre e gerador de senhas
+- [x] Docker Compose da aplicação inteira
+- [x] 11. Documentação (esta página e as demais)
+
+### 1. Scaffold da API
+
+- `apps/api` com Hono 4 em Bun, hot reload no dev.
+- `env.ts` valida as variáveis com Zod ao iniciar.
+- `createApp()` com logger, headers de segurança, CORS restrito e 404 em JSON.
+- `GET /health`.
+- Task `test` no Turborepo, sem cache porque os testes usam o banco.
+
+**Problema encontrado:** o lint quebrava em todos os workspaces (`Cannot find package '@babel/preset-typescript'`). O Babel procurava o preset a partir do workspace que rodava o eslint. A correção foi resolver o caminho com `import.meta.resolve` dentro do `@repo/eslint-config`. O caminho precisa ser uma string, porque o parser roda num worker e as opções têm de ser serializáveis.
+
+### 2. shadcn/ui no web
+
+- Tailwind CSS 4 via `@tailwindcss/postcss` e alias `@/*`.
+- `shadcn init` com o preset Nova sobre Radix.
+- Componentes: button, card, input, label, dialog, alert-dialog, sonner, badge, alert, select, textarea, dropdown-menu, separator, skeleton, tooltip, checkbox, slider e input-otp.
+- Providers: tema (next-themes), tooltips e toasts.
+- Fontes Geist locais, sem depender de rede no build.
+
+**Observações:** a CLI do shadcn agora usa o pacote `cn` (publicado pelo mantenedor do shadcn) no lugar de `clsx` + `tailwind-merge`. As versões que a CLI instalou com `^` foram fixadas em versão exata.
+
+### 3. Prisma + PostgreSQL
+
+- Postgres 17 no Docker, na porta **5433** do host (a 5432 já estava em uso por outro projeto na máquina).
+- Script de init que cria também o banco `entryface_test`.
+- Prisma 7.10.1, a última versão estável. O Prisma 8 ainda estava em RC, com um modelo de configuração bem diferente.
+- Modelos `User`, `Category` e `VaultEntry`, com tabelas em snake_case.
+- Client gerado em `src/generated/prisma`, fora do git, com a task `db:generate` no Turborepo.
+
+**Problema encontrado:** o `bunx prisma` não recebe o `.env` automaticamente. O `prisma.config.ts` carrega o arquivo com `dotenv` e usa o `.env.test` quando `NODE_ENV=test`.
+
+**Decisões além do plano:**
+- O descriptor facial também é cifrado, por ser dado biométrico.
+- Título, usuário, URL e tags ficam em texto para permitir busca.
+- Campos `failedLoginAttempts` e `lockedUntil` para bloquear força bruta.
+
+### 4. Cadastro
+
+- Módulo de criptografia AES-256-GCM, antecipado da etapa 8 porque o descriptor já é salvo cifrado.
+- Funções do descriptor: validação de 128 números, distância euclidiana, selar e abrir.
+- Erros de validação padronizados (`400 { error, details }`).
+- PIN em argon2id; 409 para email duplicado, inclusive quando duas requisições chegam ao mesmo tempo.
+- Limite de 64 KB por requisição e tratamento de erros que não vaza detalhes.
+
+### 5. Login e JWT
+
+- JWT HS256 e o middleware `authGuard`.
+- Login facial 1:1 e login por PIN.
+- Verificação "falsa" de PIN para email inexistente, para o tempo de resposta não revelar cadastros.
+- Bloqueio por tentativas, com contador atômico.
+- O cadastro passou a devolver a sessão.
+
+### 6. Tela de cadastro
+
+- `@vladmandic/face-api` 1.7.15 e script que copia os 3 modelos para `public/models`.
+- Motor facial com WebGL e fallback para CPU.
+- Componente `FaceCamera` com status ao vivo e mensagens de erro da câmera.
+- PIN mascarado sobre o `InputOTP` do shadcn (o slot original mostra o dígito).
+- Cliente da API e sessão no `localStorage`.
+- Testes com `bun test`, happy-dom e Testing Library.
+
+**Problema encontrado:** o TypeScript 7 não inclui mais os `@types/*` sozinho. O arquivo `tests/bun-env.d.ts` referencia os tipos do Bun para os testes.
+
+### 7. Tela de login
+
+- Email (sugere o último usado), depois rosto ou PIN.
+- Rosto não reconhecido oferece o PIN; câmera indisponível troca sozinha para o PIN; bloqueio mostra o tempo restante.
+- Guardas de rota no cliente e cabeçalho do cofre com tema e "Sair".
+
+**Problemas encontrados:**
+- Ler o `localStorage` no estado inicial quebrava a hidratação. A sugestão de email passou a usar `useSyncExternalStore`.
+- O `mock.module` do Bun vale para o processo inteiro e um mock vazava para outros arquivos de teste. Os mocks compartilhados foram centralizados em `tests/mocks/face.ts` e o cliente da API passou a usar `spyOn`.
+
+### 8 e 9. API do cofre
+
+Feitas juntas porque compartilham schema, serviço e rotas.
+
+- Validação das entradas, com URL completada para `https://` e tags normalizadas.
+- Escopo por `userId` em toda consulta; recurso de outro usuário responde 404.
+- Senha e anotações cifradas; listagem sem senha.
+- Busca sem diferenciar maiúsculas, filtros por categoria e tag, contagem de tags.
+- Categorias com nome único por usuário.
+
+### 10. Interface do cofre
+
+- Lista com busca, filtros, chips de tag e estados de carregando, erro e vazio.
+- Card com copiar, mostrar (some em 15 s), editar e excluir com confirmação.
+- Formulário com medidor de força e gerador de senhas embutido.
+- Gerenciador de categorias.
+
+### Docker Compose
+
+Pedido depois das etapas da interface: subir banco, API e web com um comando.
+
+- Serviços `db`, `migrate`, `api` e `web`, com ordem garantida por healthchecks.
+- `NEXT_PUBLIC_API_URL` como build arg, porque é embutida no bundle e é a URL que o navegador usa.
+- O `.env` da raiz usa os mesmos segredos do `apps/api/.env`, já que o volume do banco é compartilhado.
+
+**Validação:** todos os serviços saudáveis, páginas e modelos respondendo, CORS correto, cadastro, login facial e PIN errado com os status esperados e o descriptor salvo cifrado.
+
+### 11. Documentação
+
+- O antigo `PROGRESSO.md` da raiz virou este site, em `apps/docs`, com páginas em MDX.
+- A porta do docs passou de 3001 para 3002, porque a 3001 é da API.
+
+## Números atuais
+
+| Workspace | Testes |
+| --- | --- |
+| `apps/api` | 56 (integração com Postgres real) |
+| `apps/web` | 47 |
+
+## Dicas registradas no caminho
+
+- No fish, `$` dentro de aspas duplas é expansão de variável. Um regex como `"^\s*$"` deixa o shell esperando continuação e parece que o comando travou. Use aspas simples.
+- Para manter a documentação em dia, edite os arquivos `app/**/page.mdx` deste app. Para criar uma página nova, adicione a pasta com `page.mdx` e inclua o link em `app/nav.tsx`.

@@ -1,0 +1,60 @@
+export const metadata = { title: "Visão geral" };
+
+# EntryFace
+
+Cofre de senhas em que o usuário entra no cofre usando o rosto, pela webcam do computador. Se a câmera falhar ou o rosto não for reconhecido, ele entra com um PIN de 6 dígitos. Cada usuário vê apenas as próprias senhas.
+
+## Funcionalidades
+
+- Cadastro com nome, email, PIN de reserva e captura do rosto pela webcam.
+- Login por reconhecimento facial, com PIN como alternativa.
+- Bloqueio temporário da conta após tentativas falhas.
+- Cofre com título, usuário, senha, site, anotações, categoria e tags.
+- Busca por título, usuário ou site, e filtros por categoria e tag.
+- Gerador de senhas fortes, com medidor de força.
+- Copiar usuário ou senha e mostrar a senha por alguns segundos.
+- Tema claro e escuro.
+
+O reconhecimento facial roda inteiro no navegador. A imagem da câmera nunca é enviada: só um vetor de 128 números que descreve o rosto (o *descriptor*), e ele é guardado cifrado.
+
+## Stack
+
+| Parte | Tecnologia |
+| --- | --- |
+| Monorepo | Bun 1.4.4 + Turborepo 2.11 |
+| API (`apps/api`) | Hono 4 rodando em Bun |
+| Banco e ORM | PostgreSQL 17 + Prisma 7 (driver adapter `@prisma/adapter-pg`) |
+| Reconhecimento facial | `@vladmandic/face-api` (fork mantido do face-api.js, com TensorFlow.js) |
+| Validação | Zod 4 + `@hono/zod-validator` |
+| Hash do PIN | argon2id via `Bun.password` |
+| Sessão | JWT HS256 (`hono/jwt`) |
+| Criptografia em repouso | AES-256-GCM (`node:crypto`) |
+| Frontend (`apps/web`) | Next.js 16 + React 19 + Tailwind CSS 4 + shadcn/ui |
+| Documentação (`apps/docs`) | Next.js 16 + MDX |
+| Testes | `bun test` (API com banco real; web com happy-dom e Testing Library) |
+
+## Estrutura do repositório
+
+```txt
+entryface/
+├── apps/
+│   ├── api/        # API Hono + Prisma (porta 3001)
+│   ├── web/        # Frontend Next.js (porta 3000)
+│   └── docs/       # Esta documentação (porta 3002)
+├── packages/
+│   ├── eslint-config/
+│   ├── typescript-config/
+│   └── ui/         # Componentes do template (não usado pelo web)
+├── docker/         # Dockerfiles e script de init do Postgres
+├── docker-compose.yml
+└── turbo.json
+```
+
+## Por onde começar
+
+- [Primeiros passos](/primeiros-passos): como subir tudo com Docker ou rodar em modo de desenvolvimento.
+- [Arquitetura](/arquitetura): fluxos de cadastro e login, modelo de dados e organização do código.
+- [Referência da API](/referencia-api): todas as rotas, payloads e respostas.
+- [Frontend](/frontend): telas, componentes, sessão e testes do `apps/web`.
+- [Segurança](/seguranca): o que está protegido e as limitações conhecidas.
+- [Histórico de construção](/historico): o passo a passo de como o projeto foi montado e as decisões tomadas.

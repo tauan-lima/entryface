@@ -1,0 +1,169 @@
+export const metadata = { title: "Primeiros passos" };
+
+# Primeiros passos
+
+## Requisitos
+
+- [Bun](https://bun.sh) 1.4.4
+- Node.js 24 ou mais recente (usado pelo Next.js)
+- Docker com Docker Compose
+- Uma webcam e um navegador com WebGL (Chrome, Edge, Firefox ou Safari recentes)
+
+> A webcam só funciona em `localhost` ou em `https`. Abrir o web por um IP da rede (ex.: `http://192.168.0.10:3000`) bloqueia a câmera.
+
+## Opção 1: aplicação inteira com Docker
+
+O `docker-compose.yml` da raiz sobe o banco, aplica as migrations, e sobe a API e o web.
+
+```sh
+cp .env.example .env
+# Preencha JWT_SECRET e VAULT_ENCRYPTION_KEY. Gere cada um com:
+openssl rand -base64 32
+
+docker compose up -d --build
+```
+
+- Web: http://localhost:3000
+- API: http://localhost:3001
+
+Os serviços sobem nesta ordem, cada um esperando o anterior:
+
+1. `db`: Postgres 17, porta `5433` no host, com volume persistente `entryface-db-data`.
+2. `migrate`: roda `prisma migrate deploy` e encerra.
+3. `api`: Hono/Bun, com healthcheck em `/health`.
+4. `web`: Next.js, que só sobe quando a API está saudável.
+
+Comandos úteis:
+
+```sh
+docker compose ps                 # status dos serviços
+docker compose logs -f api        # logs da API
+docker compose down               # para tudo (o volume do banco é mantido)
+docker compose down -v            # para tudo e APAGA o banco
+```
+
+Se uma porta já estiver em uso, troque no `.env` ou na linha de comando. O CORS da API acompanha a porta do web automaticamente:
+
+```sh
+WEB_PORT=3010 docker compose up -d
+```
+
+> Se mudar `API_PORT`, refaça o build do web (`docker compose up -d --build web`). A URL da API é embutida no bundle do Next.js durante o build.
+
+## Opção 2: modo de desenvolvimento
+
+Só o banco roda no Docker. API, web e docs rodam com hot reload.
+
+```sh
+bun install
+docker compose up -d db
+
+cp apps/api/.env.example apps/api/.env       # preencha JWT_SECRET e VAULT_ENCRYPTION_KEY
+cp apps/web/.env.example apps/web/.env.local
+
+cd apps/api && bun run db:migrate && cd ../..
+bun run dev                                   # sobe api, web e docs pelo Turborepo
+```
+
+| App | URL |
+| --- | --- |
+| Web | http://localhost:3000 |
+| API | http://localhost:3001 |
+| Docs | http://localhost:3002 |
+
+Para subir um app só: `bunx turbo run dev --filter=web` (ou `api`, `docs`).
+
+O `dev` e o `build` do web copiam automaticamente os modelos do face-api de `node_modules` para `apps/web/public/models` (pasta fora do git). Para copiar manualmente: `cd apps/web && bun run models:copy`.
+
+> O modo Docker e o modo dev usam o mesmo volume do banco. Use os mesmos `JWT_SECRET` e `VAULT_ENCRYPTION_KEY` no `.env` da raiz e no `apps/api/.env`. Com outra `VAULT_ENCRYPTION_KEY`, as senhas e os rostos já salvos ficam ilegíveis.
+
+## Variáveis de ambiente
+
+### `.env` da raiz (Docker Compose)
+
+| Variável | Obrigatória | Padrão | Descrição |
+| --- | --- | --- | --- |
+| `JWT_SECRET` | sim | - | Segredo do JWT, no mínimo 32 caracteres |
+| `VAULT_ENCRYPTION_KEY` | sim | - | Chave AES-256: 32 bytes em base64 |
+| `WEB_PORT` | não | `3000` | Porta do web no host |
+| `API_PORT` | não | `3001` | Porta da API no host |
+| `DB_PORT` | não | `5433` | Porta do Postgres no host |
+| `POSTGRES_PASSWORD` | não | `entryface` | Só vale na primeira criação do volume |
+
+### `apps/api/.env`
+
+| Variável | Padrão | Descrição |
+| --- | --- | --- |
+| `NODE_ENV` | `development` | `development`, `test` ou `production` |
+| `PORT` | `3001` | Porta da API |
+| `WEB_ORIGIN` | `http://localhost:3000` | Origem liberada no CORS |
+| `DATABASE_URL` | - | Conexão do Postgres (obrigatória) |
+| `JWT_SECRET` | - | Obrigatória, mínimo de 32 caracteres |
+| `JWT_EXPIRES_IN_SECONDS` | `3600` | Duração da sessão |
+| `VAULT_ENCRYPTION_KEY` | - | Obrigatória, 32 bytes em base64 |
+| `FACE_MATCH_THRESHOLD` | `0.5` | Distância máxima entre descriptors para considerar o mesmo rosto |
+| `MAX_LOGIN_ATTEMPTS` | `5` | Falhas seguidas antes do bloqueio |
+| `LOCKOUT_MINUTES` | `15` | Duração do bloqueio |
+
+A API valida todas as variáveis com Zod ao iniciar e encerra com uma mensagem clara se alguma estiver errada.
+
+O `apps/api/.env.test` já vem pronto com valores só de teste e aponta para o banco `entryface_test`.
+
+### `apps/web/.env.local`
+
+| Variável | Padrão | Descrição |
+| --- | --- | --- |
+| `NEXT_PUBLIC_API_URL` | `http://localhost:3001` | URL que o navegador usa para chamar a API |
+
+## Scripts
+
+Na raiz (rodam em todos os workspaces pelo Turborepo):
+
+| Comando | O que faz |
+| --- | --- |
+| `bun run dev` | Sobe api, web e docs em modo dev |
+| `bun run build` | Build de todos os apps |
+| `bun run test` | Testes da API e do web |
+| `bun run lint` | ESLint com `--max-warnings 0` |
+| `bun run check-types` | Checagem de tipos |
+| `bun run format` | Prettier |
+
+A task `db:generate` (Prisma Client) roda antes de `dev`, `build`, `check-types` e `test`, então um clone novo funciona sem passos extras.
+
+No `apps/api`:
+
+| Comando | O que faz |
+| --- | --- |
+| `bun run db:migrate` | Cria e aplica migrations no banco de dev |
+| `bun run db:deploy` | Aplica migrations pendentes (usado no Docker) |
+| `bun run db:generate` | Gera o Prisma Client em `src/generated/prisma` |
+| `bun run db:studio` | Abre o Prisma Studio |
+| `bun run test` | Aplica as migrations no banco de teste e roda o `bun test` |
+
+## Testes
+
+```sh
+docker compose up -d db
+bun run test
+```
+
+- API: 56 testes de integração contra o Postgres real (banco `entryface_test`).
+- Web: 47 testes com happy-dom e Testing Library. A câmera e o motor facial são simulados.
+
+O banco `entryface_test` é criado pelo script `docker/postgres/init/01-create-test-db.sql` na primeira vez que o volume é criado. Se o volume já existia antes desse script, crie o banco manualmente:
+
+```sh
+docker exec entryface-db createdb -U entryface entryface_test
+```
+
+## Problemas comuns
+
+| Sintoma | Causa provável |
+| --- | --- |
+| "Permissão da câmera negada" | O navegador bloqueou a câmera. Libere nas configurações do site. |
+| A câmera não abre ao acessar por IP | Câmera exige `localhost` ou `https`. |
+| "Não foi possível conectar à API" | API fora do ar ou `NEXT_PUBLIC_API_URL` errada. |
+| Erro de CORS no navegador | `WEB_ORIGIN` da API diferente da URL do web. |
+| `port is already allocated` no Docker | Porta ocupada. Troque `WEB_PORT`, `API_PORT` ou `DB_PORT`. |
+| Senhas ou login facial quebram depois de trocar o `.env` | `VAULT_ENCRYPTION_KEY` diferente da usada para salvar os dados. |
+| Comando parece travado no fish | `$` dentro de aspas duplas é expansão de variável. Use aspas simples em regex. |

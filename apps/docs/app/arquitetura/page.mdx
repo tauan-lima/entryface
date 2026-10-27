@@ -1,0 +1,111 @@
+export const metadata = { title: "Arquitetura" };
+
+# Arquitetura
+
+```txt
+┌──────────── Navegador (apps/web) ────────────┐
+│  Webcam → face-api.js → descriptor (128 nºs) │
+│  UI Next.js + shadcn/ui                      │
+│  JWT no localStorage                         │
+└───────────────┬──────────────────────────────┘
+                │ HTTPS/JSON  (Authorization: Bearer)
+┌───────────────▼──────────── apps/api ────────┐
+│  Hono: /auth (cadastro, login face/PIN, /me) │
+│        /vault (entradas, categorias, tags)   │
+│  AES-256-GCM · argon2id · JWT · Zod          │
+│  Prisma Client + @prisma/adapter-pg          │
+└───────────────┬──────────────────────────────┘
+                │
+        ┌───────▼───────┐
+        │ PostgreSQL 17 │
+        └───────────────┘
+```
+
+## Fluxo de cadastro
+
+1. O usuário informa nome, email e um PIN de 6 dígitos (com confirmação).
+2. O navegador abre a webcam e carrega os modelos do face-api.
+3. Quando há exatamente um rosto na câmera, o botão de captura é liberado.
+4. O web coleta 5 amostras do rosto e calcula a média, que reduz o ruído de um único frame.
+5. Envia `POST /auth/register` com nome, email, PIN e o descriptor.
+6. A API valida, faz o hash do PIN com argon2id, cifra o descriptor com AES-256-GCM e cria o usuário.
+7. A resposta já traz o JWT. O usuário cai direto no cofre.
+
+## Fluxo de login
+
+1. O usuário informa o email (o último usado é sugerido).
+2. Por padrão, o web abre a câmera, coleta 3 amostras e envia `POST /auth/login/face`.
+3. A API busca o usuário pelo email, decifra o descriptor salvo e calcula a distância euclidiana.
+   Se a distância for menor ou igual a `FACE_MATCH_THRESHOLD` (0,5), o login é aceito.
+4. Alternativa: `POST /auth/login/pin`, com o email e o PIN.
+5. Cada falha incrementa um contador na conta. Na 5ª falha a conta fica bloqueada por 15 minutos, tanto para o rosto quanto para o PIN. Um login com sucesso zera o contador.
+6. O JWT (1 hora) fica no `localStorage`. A sessão termina sozinha ao expirar ou quando a API responde 401.
+
+A comparação é **1:1**: o email diz quem é a pessoa e o rosto confirma. Isso é mais preciso do que procurar o rosto entre todos os usuários (1:N).
+
+## Modelo de dados
+
+| Tabela | Campos principais | Observações |
+| --- | --- | --- |
+| `users` | `email` (único), `name`, `face_descriptor`, `pin_hash`, `failed_login_attempts`, `locked_until` | Descriptor cifrado; PIN em argon2id |
+| `categories` | `name`, `user_id` | Nome único por usuário |
+| `vault_entries` | `title`, `username`, `url`, `password`, `notes`, `tags[]`, `user_id`, `category_id` | `password` e `notes` cifrados |
+
+- Excluir um usuário apaga em cascata as categorias e entradas dele.
+- Excluir uma categoria não apaga as entradas: elas ficam sem categoria (`ON DELETE SET NULL`).
+- Título, usuário, URL e tags ficam em texto para permitir a busca no banco.
+- Dados cifrados usam o formato `v1:<iv>:<authTag>:<ciphertext>` (base64). O prefixo de versão permite trocar algoritmo ou chave no futuro.
+
+O schema fica em `apps/api/prisma/schema.prisma` e as migrations em `apps/api/prisma/migrations`.
+
+## Organização da API (`apps/api/src`)
+
+| Pasta/arquivo | Responsabilidade |
+| --- | --- |
+| `index.ts` | Inicia o servidor (`Bun.serve`) |
+| `app.ts` | `createApp()`: middlewares globais, rotas, 404 e tratamento de erros |
+| `env.ts` | Leitura e validação das variáveis de ambiente |
+| `db.ts` | Prisma Client singleton com o adapter `pg` |
+| `routes/` | `health`, `auth` e `vault`: só HTTP (validação, status, formato da resposta) |
+| `services/` | Regras de negócio: `users`, `auth` e `vault` |
+| `schemas/` | Schemas Zod de entrada |
+| `lib/` | `crypto` (AES), `face` (descriptor e distância), `jwt`, `validation` |
+| `middleware/auth.ts` | `authGuard`: valida o JWT e injeta o `userId` |
+| `generated/prisma` | Prisma Client gerado (fora do git) |
+
+Middlewares globais: `logger` (fora dos testes), `secureHeaders`, CORS restrito a `WEB_ORIGIN` e limite de 64 KB por requisição.
+
+## Organização do web (`apps/web`)
+
+| Pasta | Conteúdo |
+| --- | --- |
+| `app/` | Rotas: `/`, `/register`, `/login` e `/vault` |
+| `components/ui/` | Componentes do shadcn/ui |
+| `components/face/` | `FaceCamera`: webcam, detecção ao vivo e captura |
+| `components/auth/` | Layout das telas de autenticação, PIN mascarado, guardas de rota |
+| `components/vault/` | Lista, card, formulário, gerador de senhas, categorias e tags |
+| `lib/` | Cliente da API, sessão, motor facial, gerador de senhas e hooks |
+| `scripts/` | Cópia dos modelos do face-api para `public/models` |
+| `tests/` | Testes com `bun test`, happy-dom e Testing Library |
+
+Detalhes em [Frontend](/frontend).
+
+## Turborepo
+
+| Task | Depende de | Observação |
+| --- | --- | --- |
+| `db:generate` | - | Gera o Prisma Client; cache pelo `schema.prisma` |
+| `dev` | `db:generate` | Persistente, sem cache |
+| `build` | `^build`, `db:generate` | Cache de `.next/**` e `dist/**` |
+| `check-types` | `^check-types`, `db:generate` | |
+| `test` | `db:generate` | Sem cache, porque os testes usam o banco |
+| `lint` | `^lint` | |
+
+## Docker
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `docker/api.Dockerfile` | `oven/bun:1.4.4-slim`, instala só o workspace `api`, gera o Prisma Client, roda como usuário `bun`. Também é a imagem do serviço `migrate`. |
+| `docker/web.Dockerfile` | Instala com Bun e roda `next start` em `node:26-slim` como usuário `node`. `NEXT_PUBLIC_API_URL` é um build arg. |
+| `docker/postgres/init/` | Script que cria o banco de testes na primeira inicialização |
+| `.dockerignore` | Deixa de fora `node_modules`, builds, código gerado, modelos e todos os `.env` |
