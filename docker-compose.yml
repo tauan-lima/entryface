@@ -1,0 +1,88 @@
+# EntryFace completo: banco + migrations + API + web.
+#
+#   cp .env.example .env    # e preencha JWT_SECRET e VAULT_ENCRYPTION_KEY
+#   docker compose up -d --build
+#
+# Web: http://localhost:${WEB_PORT}   API: http://localhost:${API_PORT}
+# Só o banco (para rodar api/web com `bun run dev`): docker compose up -d db
+
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: entryface-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: entryface
+      # Só vale na primeira inicialização do volume.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-entryface}
+      POSTGRES_DB: entryface
+    ports:
+      # 5433 no host para não conflitar com outros Postgres locais.
+      - "${DB_PORT:-5433}:5432"
+    volumes:
+      - entryface-db-data:/var/lib/postgresql/data
+      # Cria também o banco usado pelos testes automatizados.
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U entryface -d entryface"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Aplica as migrations do Prisma e encerra. A API só sobe depois disso.
+  migrate:
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+    image: entryface-api
+    container_name: entryface-migrate
+    command: ["bun", "run", "db:deploy"]
+    environment:
+      DATABASE_URL: postgresql://entryface:${POSTGRES_PASSWORD:-entryface}@db:5432/entryface
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    image: entryface-api
+    container_name: entryface-api
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      DATABASE_URL: postgresql://entryface:${POSTGRES_PASSWORD:-entryface}@db:5432/entryface
+      # Origem que o navegador usa para abrir o web (liberada no CORS).
+      WEB_ORIGIN: http://localhost:${WEB_PORT:-3000}
+      JWT_SECRET: ${JWT_SECRET:?Defina JWT_SECRET no .env (openssl rand -base64 32)}
+      JWT_EXPIRES_IN_SECONDS: ${JWT_EXPIRES_IN_SECONDS:-3600}
+      VAULT_ENCRYPTION_KEY: ${VAULT_ENCRYPTION_KEY:?Defina VAULT_ENCRYPTION_KEY no .env (openssl rand -base64 32)}
+      FACE_MATCH_THRESHOLD: ${FACE_MATCH_THRESHOLD:-0.5}
+      MAX_LOGIN_ATTEMPTS: ${MAX_LOGIN_ATTEMPTS:-5}
+      LOCKOUT_MINUTES: ${LOCKOUT_MINUTES:-15}
+    ports:
+      - "${API_PORT:-3001}:3001"
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    build:
+      context: .
+      dockerfile: docker/web.Dockerfile
+      args:
+        # O navegador do usuário chama a API pela porta publicada no host.
+        NEXT_PUBLIC_API_URL: http://localhost:${API_PORT:-3001}
+    image: entryface-web
+    container_name: entryface-web
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  entryface-db-data:

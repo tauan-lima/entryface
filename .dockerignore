@@ -1,0 +1,17 @@
+# Dependências e artefatos são gerados dentro da imagem.
+**/node_modules
+**/.next
+**/.turbo
+**/dist
+**/coverage
+apps/api/src/generated
+apps/web/public/models
+
+# Segredos e configs locais nunca vão para a imagem.
+**/.env
+**/.env.*
+!**/.env.example
+
+.git
+**/.DS_Store
+*.log
