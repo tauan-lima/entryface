@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { PinInput } from "@/components/auth/pin-input";
 import { RedirectIfAuthenticated } from "@/components/auth/redirect-if-authenticated";
-import { FaceCamera } from "@/components/face/face-camera";
+import { FaceCamera, type FaceCaptureResult } from "@/components/face/face-camera";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -60,14 +60,14 @@ export function RegisterFlow() {
     }
   }
 
-  async function register(faceDescriptor: number[]) {
+  async function register({ neutral }: FaceCaptureResult) {
     setSubmitError(null);
     try {
       const session = await authApi.register({
         name: fields.name.trim(),
         email: fields.email.trim(),
         pin: fields.pin,
-        faceDescriptor,
+        faceDescriptor: neutral.descriptor,
       });
       signIn(session);
       toast.success(`Bem-vindo(a), ${session.user.name}! Seu rosto foi cadastrado.`);

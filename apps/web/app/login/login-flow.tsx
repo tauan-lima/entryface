@@ -16,7 +16,7 @@ import { toast } from "sonner";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { PinInput } from "@/components/auth/pin-input";
 import { RedirectIfAuthenticated } from "@/components/auth/redirect-if-authenticated";
-import { FaceCamera } from "@/components/face/face-camera";
+import { FaceCamera, type FaceCaptureResult } from "@/components/face/face-camera";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -92,10 +92,18 @@ export function LoginFlow() {
     return true;
   }
 
-  async function loginWithFace(descriptor: number[]) {
+  async function loginWithFace({ neutral, challenge }: FaceCaptureResult) {
     setNotice(null);
+    if (!challenge) throw new Error("Verificação de movimento não realizada");
     try {
-      finish(await authApi.loginWithFace(email.trim(), descriptor));
+      finish(
+        await authApi.loginWithFace({
+          email: email.trim(),
+          challengeId: challenge.challengeId,
+          neutral,
+          steps: challenge.steps,
+        }),
+      );
     } catch (error) {
       handleLoginError(error, "Tente de novo com boa iluminação ou entre com seu PIN.");
       throw error;
@@ -132,7 +140,7 @@ export function LoginFlow() {
         step === "email"
           ? "Informe seu email para continuar."
           : mode === "face"
-            ? "Olhe para a câmera para confirmar que é você."
+            ? "Olhe para a câmera e depois siga as setas para confirmar que é você."
             : "Digite seu PIN de reserva."
       }
       footer={
@@ -201,6 +209,7 @@ export function LoginFlow() {
                 autoCapture
                 captureLabel="Entrar com o rosto"
                 disabled={locked}
+                requestChallenge={authApi.createChallenge}
                 onCapture={loginWithFace}
                 onUnavailable={(message) => {
                   setMode("pin");

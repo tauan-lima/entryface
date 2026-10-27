@@ -17,6 +17,7 @@ COPY apps/web/package.json apps/web/
 COPY apps/docs/package.json apps/docs/
 COPY packages/eslint-config/package.json packages/eslint-config/
 COPY packages/typescript-config/package.json packages/typescript-config/
+COPY packages/liveness/package.json packages/liveness/
 COPY packages/ui/package.json packages/ui/
 RUN bun install --frozen-lockfile --filter web
 

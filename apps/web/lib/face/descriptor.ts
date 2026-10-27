@@ -19,12 +19,23 @@ export function averageDescriptors(samples: readonly (readonly number[])[]): num
   return sum.map((value) => value / samples.length);
 }
 
-export type FaceCaptureErrorCode = "no-face" | "multiple-faces";
+/** Média ponto a ponto dos pontos faciais de várias amostras. */
+export function averagePoints(
+  samples: readonly (readonly { x: number; y: number }[])[],
+): { x: number; y: number }[] {
+  const xs = averageDescriptors(samples.map((points) => points.map((p) => p.x)));
+  const ys = averageDescriptors(samples.map((points) => points.map((p) => p.y)));
+  return xs.map((x, i) => ({ x, y: ys[i]! }));
+}
+
+export type FaceCaptureErrorCode = "no-face" | "multiple-faces" | "challenge-timeout";
 
 const messages: Record<FaceCaptureErrorCode, string> = {
   "no-face":
     "Não conseguimos ver seu rosto com clareza. Centralize o rosto, melhore a iluminação e tente de novo.",
   "multiple-faces": "Há mais de um rosto na câmera. Fique sozinho no enquadramento.",
+  "challenge-timeout":
+    "Não percebemos o movimento a tempo. Vire o rosto para onde a seta indicar e volte para a frente.",
 };
 
 export class FaceCaptureError extends Error {

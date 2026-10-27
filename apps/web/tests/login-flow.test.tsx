@@ -3,7 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ApiError, authApi } from "@/lib/api";
 import { getSession } from "@/lib/session-store";
-import { cameraError, mockCamera, resetFaceMocks } from "./mocks/face";
+import { cameraError, followInstructions, mockCamera, resetFaceMocks } from "./mocks/face";
 
 // --- mocks -----------------------------------------------------------------
 const router = { replace: mock(), push: mock() };
@@ -18,9 +18,11 @@ const session = {
 // spyOn (e não mock.module) para não vazar o mock para outros arquivos de teste.
 const loginWithFace = spyOn(authApi, "loginWithFace");
 const loginWithPin = spyOn(authApi, "loginWithPin");
+const createChallenge = spyOn(authApi, "createChallenge");
 afterAll(() => {
   loginWithFace.mockRestore();
   loginWithPin.mockRestore();
+  createChallenge.mockRestore();
 });
 
 const { LoginFlow } = await import("@/app/login/login-flow");
@@ -39,13 +41,20 @@ async function typePin(user: ReturnType<typeof userEvent.setup>, pin: string) {
   await user.keyboard(pin);
 }
 
-/** Espera a captura automática do rosto (sem clicar em nada). */
+/** Leitura automática do rosto (sem clique) e a pessoa seguindo a seta do desafio. */
 async function waitForAutoCapture() {
+  await followInstructions(["left"]);
   await waitFor(() => expect(loginWithFace).toHaveBeenCalledTimes(1), { timeout: 3000 });
 }
 
 beforeEach(() => {
   resetFaceMocks();
+  createChallenge.mockReset();
+  createChallenge.mockImplementation(async () => ({
+    challengeId: "c1",
+    directions: ["left"],
+    expiresIn: 60,
+  }));
   router.replace.mockClear();
   loginWithFace.mockReset();
   loginWithFace.mockImplementation(async () => session);
@@ -64,14 +73,21 @@ describe("LoginFlow", () => {
     expect(screen.getByText("Informe um email válido")).toBeTruthy();
   });
 
-  it("entra com o rosto automaticamente, salva a sessão e vai para o cofre", async () => {
+  it("entra com o rosto e a prova de vida, salva a sessão e vai para o cofre", async () => {
     await goToVerify();
     await waitForAutoCapture();
 
-    expect(loginWithFace).toHaveBeenCalledWith("maria@example.com", [0.1, 0.2, 0.3]);
+    const [input] = loginWithFace.mock.calls[0]!;
+    expect(input).toMatchObject({
+      email: "maria@example.com",
+      challengeId: "c1",
+      neutral: { descriptor: [0.1, 0.2, 0.3] },
+    });
+    expect(input.steps.map((step) => step.direction)).toEqual(["left"]);
+    expect(input.neutral.landmarks).toHaveLength(68);
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/vault"));
     expect(getSession()?.token).toBe("jwt");
-  });
+  }, 15_000);
 
   it("rosto não reconhecido -> não repete sozinho enquanto o rosto continua no quadro", async () => {
     loginWithFace.mockImplementation(async () => {
@@ -100,7 +116,7 @@ describe("LoginFlow", () => {
 
     expect(loginWithPin).toHaveBeenCalledWith("maria@example.com", "123456");
     expect(router.replace).toHaveBeenCalledWith("/vault");
-  });
+  }, 15_000);
 
   it("câmera indisponível -> muda sozinho para o PIN", async () => {
     mockCamera(cameraError("NotAllowedError"));

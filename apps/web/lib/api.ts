@@ -1,3 +1,5 @@
+import type { Direction, Point } from "@repo/liveness";
+
 /**
  * Cliente HTTP da API (apps/api).
  * Centraliza URL base, header Authorization e o formato de erro da API.
@@ -18,6 +20,15 @@ export type AuthResponse = {
 };
 
 export type FieldError = { path: string; message: string };
+
+type FaceSamplePayload = { descriptor: number[]; landmarks: Point[] };
+
+export type FaceLoginInput = {
+  email: string;
+  challengeId: string;
+  neutral: FaceSamplePayload;
+  steps: (FaceSamplePayload & { direction: Direction })[];
+};
 
 export class ApiError extends Error {
   constructor(
@@ -99,11 +110,15 @@ export const authApi = {
   }) {
     return apiRequest<AuthResponse>("/auth/register", { method: "POST", body: input });
   },
-  loginWithFace(email: string, faceDescriptor: number[]) {
-    return apiRequest<AuthResponse>("/auth/login/face", {
-      method: "POST",
-      body: { email, faceDescriptor },
-    });
+  /** Desafio de prova de vida: direções sorteadas pelo servidor, uso único. */
+  createChallenge() {
+    return apiRequest<{ challengeId: string; directions: Direction[]; expiresIn: number }>(
+      "/auth/login/challenge",
+      { method: "POST" },
+    );
+  },
+  loginWithFace(input: FaceLoginInput) {
+    return apiRequest<AuthResponse>("/auth/login/face", { method: "POST", body: input });
   },
   loginWithPin(email: string, pin: string) {
     return apiRequest<AuthResponse>("/auth/login/pin", {
