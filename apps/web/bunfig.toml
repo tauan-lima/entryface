@@ -1,0 +1,3 @@
+[test]
+# DOM simulado (happy-dom) e limpeza do Testing Library entre testes.
+preload = ["./tests/setup/happydom.ts", "./tests/setup/testing-library.ts"]
