@@ -1,3 +1,5 @@
+import type { Direction } from "@repo/liveness";
+import { HEAD_POSES, synthesizeLandmarks, type HeadPose } from "@repo/liveness/testing";
 import { createApp } from "../src/app";
 import { prisma } from "../src/db";
 import { FACE_DESCRIPTOR_LENGTH } from "../src/lib/face";
@@ -58,6 +60,52 @@ export async function registerAndGetToken(email: string, seed = 1) {
   });
   const body = await readJson(res);
   return body.token as string;
+}
+
+export type Challenge = { challengeId: string; directions: Direction[]; expiresIn: number };
+
+export async function requestChallenge(): Promise<Challenge> {
+  return readJson(await postJson("/auth/login/challenge", undefined));
+}
+
+type FaceLoginOptions = {
+  /** Descriptor enviado em todas as leituras (padrão: o do usuário padrão). */
+  descriptor?: number[];
+  /** Pose da cabeça em cada passo. Padrão: a pose certa para a direção sorteada. */
+  poseFor?: (direction: Direction) => HeadPose;
+  /** Direções declaradas nos passos. Padrão: as do desafio. */
+  directions?: (challenge: Challenge) => Direction[];
+  /** Simula uma foto (todos os pontos no mesmo plano). */
+  flat?: boolean;
+};
+
+/** Monta o corpo do login facial respondendo ao desafio como uma pessoa real faria. */
+export function buildFaceLogin(
+  email: string,
+  challenge: Challenge,
+  {
+    descriptor = defaultUser.faceDescriptor,
+    poseFor = (direction) => HEAD_POSES[direction],
+    directions = (c) => c.directions,
+    flat = false,
+  }: FaceLoginOptions = {},
+) {
+  return {
+    email,
+    challengeId: challenge.challengeId,
+    neutral: { descriptor, landmarks: synthesizeLandmarks({ flat }) },
+    steps: directions(challenge).map((direction) => ({
+      direction,
+      descriptor,
+      landmarks: synthesizeLandmarks({ ...poseFor(direction), flat }),
+    })),
+  };
+}
+
+/** Pede um desafio e faz o login facial. */
+export async function loginWithFace(email: string, options?: FaceLoginOptions) {
+  const challenge = await requestChallenge();
+  return postJson("/auth/login/face", buildFaceLogin(email, challenge, options));
 }
 
 export const defaultUser = {

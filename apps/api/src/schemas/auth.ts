@@ -1,3 +1,4 @@
+import { DIRECTIONS, LANDMARK_COUNT } from "@repo/liveness";
 import { z } from "zod";
 import { faceDescriptorSchema } from "../lib/face";
 
@@ -21,10 +22,32 @@ export const registerSchema = z.object({
 
 export type RegisterInput = z.infer<typeof registerSchema>;
 
+const pointSchema = z.object({
+  x: z.number().finite().min(-10_000).max(10_000),
+  y: z.number().finite().min(-10_000).max(10_000),
+});
+
+/** Uma leitura do rosto: descriptor + os 68 pontos faciais do mesmo frame. */
+const faceSampleSchema = z.object({
+  descriptor: faceDescriptorSchema,
+  landmarks: z.array(pointSchema).length(LANDMARK_COUNT),
+});
+
+/**
+ * Login facial com prova de vida: leitura de frente (`neutral`) e uma leitura
+ * para cada direção do desafio, na ordem sorteada pelo servidor.
+ */
 export const faceLoginSchema = z.object({
   email: emailSchema,
-  faceDescriptor: faceDescriptorSchema,
+  challengeId: z.uuid("Desafio inválido"),
+  neutral: faceSampleSchema,
+  steps: z
+    .array(faceSampleSchema.extend({ direction: z.enum(DIRECTIONS) }))
+    .min(1)
+    .max(4),
 });
+
+export type FaceLoginInput = z.infer<typeof faceLoginSchema>;
 
 export const pinLoginSchema = z.object({
   email: emailSchema,

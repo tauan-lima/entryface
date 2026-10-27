@@ -14,6 +14,7 @@ import {
   loginWithFace,
   loginWithPin,
 } from "../services/auth";
+import { ChallengeUnavailableError, createChallenge } from "../services/liveness";
 import { EmailAlreadyRegisteredError, registerUser } from "../services/users";
 
 type PublicUser = Awaited<ReturnType<typeof registerUser>>;
@@ -51,10 +52,20 @@ export const authRoutes = new Hono<AuthEnv>()
       throw error;
     }
   })
-  .post("/login/face", validate("json", faceLoginSchema), async (c) => {
-    const { email, faceDescriptor } = c.req.valid("json");
+  // Desafio de prova de vida: o cliente pede logo antes de mostrar as setas.
+  .post("/login/challenge", (c) => {
     try {
-      return await sessionResponse(c, await loginWithFace(email, faceDescriptor), 200);
+      return c.json(createChallenge(), 201);
+    } catch (error) {
+      if (error instanceof ChallengeUnavailableError) {
+        return c.json({ error: error.message }, 503);
+      }
+      throw error;
+    }
+  })
+  .post("/login/face", validate("json", faceLoginSchema), async (c) => {
+    try {
+      return await sessionResponse(c, await loginWithFace(c.req.valid("json")), 200);
     } catch (error) {
       return handleLoginError(c, error);
     }

@@ -1,6 +1,8 @@
 import { prisma } from "../db";
 import { env } from "../env";
-import { euclideanDistance, openDescriptor, type FaceDescriptor } from "../lib/face";
+import { euclideanDistance, openDescriptor } from "../lib/face";
+import type { FaceLoginInput } from "../schemas/auth";
+import { consumeChallenge, verifyMovements } from "./liveness";
 import { publicUserSelect } from "./users";
 
 export class InvalidCredentialsError extends Error {
@@ -67,17 +69,38 @@ async function registerSuccess(userId: string) {
   });
 }
 
-/**
- * Login facial 1:1: o email identifica o usuário e o descriptor confirma.
- * Mais confiável que buscar o rosto entre todos os usuários (1:N).
- */
-export async function loginWithFace(email: string, descriptor: FaceDescriptor) {
-  const user = await findUserForLogin(email);
-  if (!user) throw new InvalidCredentialsError("Rosto não reconhecido");
-  assertNotLocked(user);
+const LIVENESS_FAILED = "Não foi possível confirmar que é uma pessoa real. Siga as setas na câmera.";
+const CHALLENGE_EXPIRED = "O tempo para a verificação acabou. Tente de novo.";
 
-  const distance = euclideanDistance(openDescriptor(user.faceDescriptor), descriptor);
-  if (distance > env.FACE_MATCH_THRESHOLD) {
+/**
+ * Login facial 1:1 com prova de vida.
+ * 1. O desafio (direções sorteadas pelo servidor) precisa existir, estar no prazo e ser usado uma vez.
+ * 2. Os pontos faciais de cada passo precisam mostrar a cabeça virada para a direção pedida
+ *    (uma foto não muda a geometria do rosto e falha aqui).
+ * 3. O rosto de frente e o de cada passo precisam ser da pessoa dona do email.
+ * As etapas 1 e 2 não dependem do usuário, então as mensagens não revelam se o email existe.
+ */
+export async function loginWithFace(input: FaceLoginInput) {
+  const challenge = consumeChallenge(input.challengeId);
+  const user = await findUserForLogin(input.email);
+  if (user) assertNotLocked(user);
+
+  if (!challenge) throw new InvalidCredentialsError(CHALLENGE_EXPIRED);
+
+  if (!verifyMovements(challenge, input.neutral.landmarks, input.steps)) {
+    if (user) await registerFailure(user.id);
+    throw new InvalidCredentialsError(LIVENESS_FAILED);
+  }
+
+  if (!user) throw new InvalidCredentialsError("Rosto não reconhecido");
+
+  const stored = openDescriptor(user.faceDescriptor);
+  const sameFace =
+    euclideanDistance(stored, input.neutral.descriptor) <= env.FACE_MATCH_THRESHOLD &&
+    input.steps.every(
+      (step) => euclideanDistance(stored, step.descriptor) <= env.LIVENESS_FACE_THRESHOLD,
+    );
+  if (!sameFace) {
     await registerFailure(user.id);
     throw new InvalidCredentialsError("Rosto não reconhecido");
   }

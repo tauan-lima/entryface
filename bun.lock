@@ -17,6 +17,7 @@
         "@hono/zod-validator": "0.9.1",
         "@prisma/adapter-pg": "7.10.1",
         "@prisma/client": "7.10.1",
+        "@repo/liveness": "workspace:*",
         "hono": "4.13.14",
         "zod": "4.6.7",
       },

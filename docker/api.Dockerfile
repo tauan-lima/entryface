@@ -16,6 +16,7 @@ COPY apps/web/package.json apps/web/
 COPY apps/docs/package.json apps/docs/
 COPY packages/eslint-config/package.json packages/eslint-config/
 COPY packages/typescript-config/package.json packages/typescript-config/
+COPY packages/liveness/package.json packages/liveness/
 COPY packages/ui/package.json packages/ui/
 # Só o workspace da API. O Prisma CLI (devDependency) fica para o serviço de migrations.
 RUN bun install --frozen-lockfile --filter api
@@ -23,6 +24,7 @@ RUN bun install --frozen-lockfile --filter api
 # --- Runtime ---
 FROM deps AS runner
 COPY packages/typescript-config packages/typescript-config
+COPY packages/liveness packages/liveness
 COPY apps/api apps/api
 WORKDIR /app/apps/api
 # O prisma.config.ts exige DATABASE_URL, mas o generate não conecta no banco.

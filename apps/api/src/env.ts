@@ -25,6 +25,13 @@ const envSchema = z.object({
   FACE_MATCH_THRESHOLD: z.coerce.number().positive().max(1).default(0.5),
   MAX_LOGIN_ATTEMPTS: z.coerce.number().int().positive().default(5),
   LOCKOUT_MINUTES: z.coerce.number().int().positive().default(15),
+
+  // Prova de vida no login facial: quantas direções a pessoa precisa olhar.
+  LIVENESS_STEPS: z.coerce.number().int().min(1).max(4).default(2),
+  // Tempo para concluir o desafio depois de recebê-lo.
+  LIVENESS_CHALLENGE_TTL_SECONDS: z.coerce.number().int().min(10).max(600).default(60),
+  // Com a cabeça virada o descriptor muda um pouco, então o limite nos passos é mais folgado.
+  LIVENESS_FACE_THRESHOLD: z.coerce.number().positive().max(1).default(0.6),
 });
 
 export type Env = z.infer<typeof envSchema>;
