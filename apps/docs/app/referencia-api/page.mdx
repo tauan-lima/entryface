@@ -75,19 +75,61 @@ Respostas:
 409 { "error": "Este email já está cadastrado" }
 ```
 
+### `POST /auth/login/challenge`
+
+Sorteia o desafio de prova de vida. Sem corpo. O web chama logo depois de ler o rosto de frente.
+
+```json
+201 {
+  "challengeId": "3f0c2a4e-8a51-4c0e-9d4c-1f2b7e6a9c10",
+  "directions": ["left", "up"],
+  "expiresIn": 60
+}
+503 { "error": "Serviço de verificação ocupado. Tente novamente em instantes." }
+```
+
+- `directions`: `up`, `down`, `left` ou `right`, sem repetir duas seguidas. A quantidade vem de `LIVENESS_STEPS` (padrão 2). `left` e `right` são do ponto de vista da pessoa.
+- O desafio vale por `LIVENESS_CHALLENGE_TTL_SECONDS` (padrão 60) e para **uma** tentativa de login, com sucesso ou não.
+- Os desafios ficam na memória da API (no máximo 10.000 pendentes). Reiniciar a API invalida os pendentes.
+
 ### `POST /auth/login/face`
 
 ```json
-{ "email": "maria@example.com", "faceDescriptor": ["... 128 números"] }
+{
+  "email": "maria@example.com",
+  "challengeId": "3f0c2a4e-8a51-4c0e-9d4c-1f2b7e6a9c10",
+  "neutral": {
+    "descriptor": ["... 128 números"],
+    "landmarks": [{ "x": 301.2, "y": 188.4 }, "... 68 pontos"]
+  },
+  "steps": [
+    { "direction": "left", "descriptor": ["..."], "landmarks": ["... 68 pontos"] },
+    { "direction": "up", "descriptor": ["..."], "landmarks": ["... 68 pontos"] }
+  ]
+}
 ```
+
+| Campo | Regra |
+| --- | --- |
+| `challengeId` | UUID devolvido por `/auth/login/challenge` |
+| `neutral` | Leitura de frente: descriptor (128 números) e 68 pontos faciais `{ x, y }` em pixels do vídeo |
+| `steps` | Uma leitura por direção, na ordem sorteada (1 a 4 passos) |
 
 ```json
 200 { "token": "...", "expiresIn": 3600, "user": { "...": "..." } }
+401 { "error": "O tempo para a verificação acabou. Tente de novo." }
+401 { "error": "Não foi possível confirmar que é uma pessoa real. Siga as setas na câmera." }
 401 { "error": "Rosto não reconhecido" }
 429 { "error": "Muitas tentativas falhas. Tente novamente mais tarde.", "retryAfterSeconds": 900 }
 ```
 
-O 401 é igual para email inexistente e rosto diferente, para não revelar quais emails estão cadastrados. O 429 vem com o header `Retry-After`.
+Ordem das verificações:
+
+1. Desafio existe, está no prazo e não foi usado. Ele é consumido nesse momento.
+2. Os pontos faciais de cada passo mostram a cabeça virada para a direção pedida, na ordem certa.
+3. O rosto de frente está a no máximo `FACE_MATCH_THRESHOLD` (0,5) do cadastro, e cada rosto virado a no máximo `LIVENESS_FACE_THRESHOLD` (0,6).
+
+As etapas 1 e 2 não dependem do usuário, então as respostas não revelam se o email existe. Falhas nas etapas 2 e 3 contam para o bloqueio da conta. O 429 vem com o header `Retry-After`.
 
 ### `POST /auth/login/pin`
 

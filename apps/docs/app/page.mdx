@@ -8,6 +8,8 @@ Cofre de senhas em que o usuário entra no cofre usando o rosto, pela webcam do 
 
 - Cadastro com nome, email, PIN de reserva e captura do rosto pela webcam.
 - Login por reconhecimento facial, com PIN como alternativa.
+- Prova de vida no login: depois de ler o rosto, a câmera pede para a pessoa olhar para direções sorteadas (cima, baixo, esquerda ou direita). Uma foto não consegue cumprir o desafio.
+- Leitura automática: a câmera começa sozinha quando há um rosto de frente.
 - Bloqueio temporário da conta após tentativas falhas.
 - Cofre com título, usuário, senha, site, anotações, categoria e tags.
 - Busca por título, usuário ou site, e filtros por categoria e tag.
@@ -44,6 +46,7 @@ entryface/
 ├── packages/
 │   ├── eslint-config/
 │   ├── typescript-config/
+│   ├── liveness/   # Prova de vida: pose da cabeça e sorteio de direções (api + web)
 │   └── ui/         # Componentes do template (não usado pelo web)
 ├── docker/         # Dockerfiles e script de init do Postgres
 ├── docker-compose.yml

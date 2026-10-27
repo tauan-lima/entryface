@@ -104,6 +104,9 @@ O `dev` e o `build` do web copiam automaticamente os modelos do face-api de `nod
 | `FACE_MATCH_THRESHOLD` | `0.5` | Distância máxima entre descriptors para considerar o mesmo rosto |
 | `MAX_LOGIN_ATTEMPTS` | `5` | Falhas seguidas antes do bloqueio |
 | `LOCKOUT_MINUTES` | `15` | Duração do bloqueio |
+| `LIVENESS_STEPS` | `2` | Quantas direções (1 a 4) a pessoa precisa olhar no login |
+| `LIVENESS_CHALLENGE_TTL_SECONDS` | `60` | Prazo para concluir o desafio |
+| `LIVENESS_FACE_THRESHOLD` | `0.6` | Distância máxima do rosto com a cabeça virada |
 
 A API valida todas as variáveis com Zod ao iniciar e encerra com uma mensagem clara se alguma estiver errada.
 
@@ -147,8 +150,9 @@ docker compose up -d db
 bun run test
 ```
 
-- API: 56 testes de integração contra o Postgres real (banco `entryface_test`).
-- Web: 47 testes com happy-dom e Testing Library. A câmera e o motor facial são simulados.
+- API: 69 testes de integração contra o Postgres real (banco `entryface_test`).
+- Web: 54 testes com happy-dom e Testing Library. A câmera e o motor facial são simulados.
+- `packages/liveness`: 21 testes da estimativa de pose, incluindo fotos giradas e inclinadas.
 
 O banco `entryface_test` é criado pelo script `docker/postgres/init/01-create-test-db.sql` na primeira vez que o volume é criado. Se o volume já existia antes desse script, crie o banco manualmente:
 
@@ -162,6 +166,9 @@ docker exec entryface-db createdb -U entryface entryface_test
 | --- | --- |
 | "Permissão da câmera negada" | O navegador bloqueou a câmera. Libere nas configurações do site. |
 | A câmera não abre ao acessar por IP | Câmera exige `localhost` ou `https`. |
+| "Não percebemos o movimento a tempo" | O giro foi pequeno ou lento. Vire o rosto uns 20° para o lado da seta, sem sair do quadro, e volte para a frente entre as direções. |
+| "Para o outro lado" | A pessoa virou para o lado oposto. Esquerda e direita são do seu ponto de vista; a seta na tela já segue o preview espelhado. |
+| A leitura automática não recomeça | Depois de uma falha, saia do quadro e volte, ou use o botão. |
 | "Não foi possível conectar à API" | API fora do ar ou `NEXT_PUBLIC_API_URL` errada. |
 | Erro de CORS no navegador | `WEB_ORIGIN` da API diferente da URL do web. |
 | `port is already allocated` no Docker | Porta ocupada. Troque `WEB_PORT`, `API_PORT` ou `DB_PORT`. |

@@ -30,6 +30,7 @@ Registro do passo a passo da construção do EntryFace: o que foi feito em cada 
 - [x] 10. Interface do cofre e gerador de senhas
 - [x] Docker Compose da aplicação inteira
 - [x] 11. Documentação (esta página e as demais)
+- [x] Prova de vida por movimento da cabeça no login facial
 
 ### 1. Scaffold da API
 
@@ -135,12 +136,33 @@ Pedido depois das etapas da interface: subir banco, API e web com um comando.
 - O antigo `PROGRESSO.md` da raiz virou este site, em `apps/docs`, com páginas em MDX.
 - A porta do docs passou de 3001 para 3002, porque a 3001 é da API.
 
+### Prova de vida
+
+**Problema relatado:** uma foto da pessoa conseguia desbloquear o cofre, porque o login só comparava o descriptor do rosto.
+
+**Solução:** depois de ler o rosto, a câmera pede para a pessoa olhar para direções sorteadas pelo servidor, e só libera quando ela vira para o lado certo.
+
+- Novo pacote `@repo/liveness`, usado pelo web e pela API: estima a pose da cabeça pelos pontos faciais e sorteia as direções.
+- `POST /auth/login/challenge` e novo formato do `POST /auth/login/face`, com desafio de uso único e verificação do movimento no servidor.
+- `FaceCamera` com setas na tela, aviso de lado errado e prazo por movimento. A leitura automática só começa com o rosto de frente.
+- Variáveis `LIVENESS_STEPS`, `LIVENESS_CHALLENGE_TTL_SECONDS` e `LIVENESS_FACE_THRESHOLD`.
+
+**Problemas encontrados:**
+- A primeira versão media o nariz depois de alinhar os olhos na horizontal. Uma foto girada **e** inclinada ao mesmo tempo ainda gerava um falso movimento. A medida passou a usar coordenadas afins do triângulo olhos-queixo, que não mudam com nenhuma transformação de uma foto plana.
+- Antes de usar os índices 36, 45, 30 e 8, conferi no código do face-api (`FaceLandmarks68`) que ele segue o padrão iBUG 68.
+- Os testes de câmera com vários temporizadores passavam do limite padrão de 5 s do `bun test` em máquina carregada. Ganharam limite de 15 s.
+
+**Validação:** testes no pacote (pose, rotação, escala, inclinação e 5 variações de foto), na API (foto, sem movimento, lado errado, ordem errada, passo faltando, desafio repetido, inexistente e vencido, outra pessoa, troca de pessoa no meio) e no web. Na stack Docker, uma foto simulada foi recusada (401) e uma pessoa simulada entrou (200), cada uma com direções sorteadas diferentes.
+
+**Ainda não validado:** o fluxo com uma webcam real. Os limites de movimento foram calibrados com o modelo 3D sintético.
+
 ## Números atuais
 
 | Workspace | Testes |
 | --- | --- |
-| `apps/api` | 56 (integração com Postgres real) |
-| `apps/web` | 47 |
+| `apps/api` | 69 (integração com Postgres real) |
+| `apps/web` | 54 |
+| `packages/liveness` | 21 |
 
 ## Dicas registradas no caminho
 

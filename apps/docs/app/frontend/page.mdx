@@ -30,13 +30,24 @@ Modelos usados (cerca de 6,7 MB no total):
 - `face_landmark_68`: pontos do rosto, usados para alinhar antes do reconhecimento.
 - `face_recognition`: gera o descriptor de 128 números.
 
+| `lib/face/liveness.ts` | Executa o desafio: espera cada movimento, lê o rosto na pose e pede para voltar à frente |
+
 Comportamento do `FaceCamera`:
 
-- A cada 400 ms conta quantos rostos aparecem e mostra o status: procurando, rosto detectado ou mais de um rosto.
-- O botão de captura só fica ativo com exatamente um rosto.
-- A captura junta várias amostras (5 no cadastro, 3 no login) e devolve a média.
+- A cada 400 ms detecta os rostos e os pontos faciais e mostra o status: procurando, rosto detectado, olhe de frente ou mais de um rosto.
+- A leitura só começa com exatamente um rosto **de frente**, porque essa leitura é a referência do desafio.
+- Com `autoCapture` (login e cadastro), a leitura começa sozinha depois de duas detecções seguidas. Depois de uma tentativa, só recomeça quando o rosto sai e volta ao quadro. O botão continua disponível.
+- A leitura de frente junta várias amostras (5 no cadastro, 3 no login) e devolve a média do descriptor e dos pontos.
+- Com `requestChallenge` (só no login), busca o desafio na API e roda a prova de vida:
+  - mostra uma seta piscando na borda do vídeo, do lado para onde olhar, e o texto ("Vire o rosto para a sua direita", "Olhe para cima"...);
+  - avisa "Para o outro lado" quando a pessoa vira para o lado oposto;
+  - aceita o movimento depois de dois frames seguidos na pose certa e faz uma leitura completa nessa pose;
+  - entre uma direção e outra, pede "Agora olhe para a frente";
+  - cada movimento tem 8 segundos; se o tempo acabar, mostra o erro e a tentativa termina.
 - Se a câmera não puder ser usada, mostra o motivo: permissão negada, nenhuma câmera, câmera em uso ou contexto inseguro. No login, isso troca a tela sozinho para o PIN.
-- A câmera é desligada quando o componente sai da tela.
+- A câmera é desligada e o desafio é cancelado quando o componente sai da tela.
+
+O preview da câmera é espelhado, como um espelho. Por isso "direita" é sempre a direita da pessoa, e a seta aparece do lado direito da tela.
 
 ## Sessão
 
@@ -100,12 +111,12 @@ bun test
 | `api.test.ts` | Headers, query string, erros, 401 global, API fora do ar, 204 |
 | `session-store.test.ts` | Salvar, expirar, conteúdo corrompido, notificação |
 | `descriptor.test.ts` | Média das amostras e mensagens de erro |
-| `face-camera.test.tsx` | Captura com um rosto, bloqueio com dois, permissão negada |
+| `face-camera.test.tsx` | Captura manual e automática, rosto de lado, dois rostos, permissão negada, desafio completo, foto rejeitada, lado errado, falha ao buscar o desafio |
 | `register-flow.test.tsx` | Validação dos dados do cadastro |
-| `login-flow.test.tsx` | Login facial, troca para PIN, câmera indisponível, bloqueio 429 |
+| `login-flow.test.tsx` | Login facial com prova de vida, sem repetir sozinho, troca para PIN, câmera indisponível, bloqueio 429 |
 | `password-generator.test.ts` | Tamanho, conjuntos, ambíguos, unicidade, distribuição, força, tags |
 | `vault-view.test.tsx` | Lista sem senha, revelar, busca, filtro por tag, criar com o gerador, excluir |
 
 Configuração em `bunfig.toml`: o `tests/setup` registra o happy-dom e limpa o DOM e o `localStorage` entre os testes.
 
-O motor facial e a webcam são simulados em `tests/mocks/face.ts`. O `mock.module` do Bun vale para o processo inteiro, então mocks de módulos compartilhados ficam num lugar só. Para o cliente da API os testes usam `spyOn`, restaurado ao final.
+O motor facial e a webcam são simulados em `tests/mocks/face.ts`. A "cabeça" simulada usa o modelo 3D do `@repo/liveness/testing`: `setHead({ yawDeg: 25 })` vira o rosto e `followInstructions(["left", "up"])` faz o papel da pessoa seguindo as setas. O `mock.module` do Bun vale para o processo inteiro, então mocks de módulos compartilhados ficam num lugar só. Para o cliente da API os testes usam `spyOn`, restaurado ao final.

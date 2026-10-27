@@ -10,6 +10,16 @@ O EntryFace é um projeto de estudo. As medidas abaixo seguem boas práticas, ma
 - O descriptor é guardado cifrado com AES-256-GCM, porque é um dado biométrico (sensível pela LGPD).
 - O descriptor nunca aparece nas respostas da API nem nos logs.
 
+## Prova de vida
+
+Comparar só o rosto deixava uma foto da pessoa abrir o cofre. Agora o login facial exige um desafio de movimento:
+
+- O servidor sorteia as direções (cima, baixo, esquerda, direita), sem repetir duas seguidas. Por padrão são 2, então há 12 sequências possíveis.
+- Cada desafio vale 60 segundos e para uma única tentativa. Repetir uma requisição de login capturada não funciona.
+- A API confere, pelos pontos faciais de cada leitura, que a cabeça virou para a direção pedida, na ordem certa. Uma foto girada ou inclinada não muda a geometria do rosto e falha nessa etapa (há testes para isso no `@repo/liveness` e na API).
+- O rosto precisa ser o mesmo do cadastro em todas as leituras, de frente e virado. Trocar de pessoa no meio não funciona.
+- Tentativas que falham no movimento contam para o bloqueio da conta.
+
 ## Credenciais
 
 - O PIN é guardado com argon2id (`Bun.password`), nunca em texto.
@@ -56,8 +66,12 @@ O EntryFace é um projeto de estudo. As medidas abaixo seguem boas práticas, ma
 
 | Limitação | Impacto | Possível evolução |
 | --- | --- | --- |
-| Sem *liveness detection* | Uma foto ou vídeo do usuário pode passar no login facial | Serviço com prova de vida (ex.: AWS Rekognition Face Liveness) ou desafios como piscar e virar o rosto |
+| Prova de vida feita a partir de dados que o navegador envia | Barra a foto na frente da câmera. Mas quem modificar o cliente e tiver o descriptor de uma pessoa pode montar pontos faciais falsos que imitam o movimento. | Prova de vida no servidor, com imagens (ex.: AWS Rekognition Face Liveness) |
+| Vídeo ou deepfake ao vivo | Um vídeo gravado só passa se acertar a sequência sorteada (1 em 12 com 2 passos). Um rosto manipulado em tempo real pode seguir as setas. | Mais passos (`LIVENESS_STEPS`), piscar como desafio extra, ou prova de vida no servidor |
 | A API aceita qualquer descriptor | Quem obtiver o vetor de uma pessoa pode reproduzi-lo sem a câmera. O descriptor fica cifrado no banco, mas trafega na requisição. | Captura e verificação no servidor, ou um segundo fator |
+| Limites de movimento calibrados com um modelo sintético | Em câmeras reais, os limites (cerca de 18° e 11°) podem precisar de ajuste | Ajustar `DEFAULT_THRESHOLDS` no `@repo/liveness` com testes reais |
+| Desafios na memória da API | Reiniciar a API invalida os pendentes; com várias instâncias, um desafio criado numa não existe na outra | Armazenamento compartilhado (ex.: Redis) |
+| Sem prova de vida no PIN e no cadastro | O PIN não é biométrico; no cadastro, uma foto cadastra um rosto, mas só na conta de quem está se cadastrando | Exigir o desafio também no cadastro |
 | PIN de 6 dígitos | Espaço pequeno; a proteção depende do bloqueio por conta | Senha mestra mais longa |
 | Criptografia no servidor | Quem tiver o banco **e** a `VAULT_ENCRYPTION_KEY` lê tudo | Modelo *zero-knowledge*, com chave derivada no navegador |
 | JWT no `localStorage` | Um XSS conseguiria ler o token | Cookie `httpOnly` com proteção CSRF |

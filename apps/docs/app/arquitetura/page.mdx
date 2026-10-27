@@ -34,14 +34,35 @@ export const metadata = { title: "Arquitetura" };
 ## Fluxo de login
 
 1. O usuário informa o email (o último usado é sugerido).
-2. Por padrão, o web abre a câmera, coleta 3 amostras e envia `POST /auth/login/face`.
-3. A API busca o usuário pelo email, decifra o descriptor salvo e calcula a distância euclidiana.
-   Se a distância for menor ou igual a `FACE_MATCH_THRESHOLD` (0,5), o login é aceito.
-4. Alternativa: `POST /auth/login/pin`, com o email e o PIN.
-5. Cada falha incrementa um contador na conta. Na 5ª falha a conta fica bloqueada por 15 minutos, tanto para o rosto quanto para o PIN. Um login com sucesso zera o contador.
-6. O JWT (1 hora) fica no `localStorage`. A sessão termina sozinha ao expirar ou quando a API responde 401.
+2. O web abre a câmera. Quando há exatamente um rosto, de frente, por duas leituras seguidas, a leitura começa sozinha.
+3. O web coleta 3 amostras de frente: descriptor médio e os 68 pontos faciais médios. Essa é a pose de referência.
+4. O web pede um desafio com `POST /auth/login/challenge`. A API sorteia as direções (2, por padrão) e guarda o desafio por 60 segundos, para uso único.
+5. Para cada direção, a tela mostra uma seta. Quando a pessoa vira o rosto para o lado certo por dois frames seguidos, o web faz uma leitura nessa pose. Entre uma direção e outra, a pessoa volta a olhar para a frente.
+6. O web envia `POST /auth/login/face` com o email, o `challengeId`, a leitura de frente e uma leitura por direção.
+7. A API:
+   - consome o desafio (expirado, inexistente ou já usado é recusado);
+   - confere, pelos pontos faciais, que cada leitura mostra a cabeça virada para a direção sorteada, na ordem certa;
+   - compara o rosto de frente com o cadastro (`FACE_MATCH_THRESHOLD`, 0,5) e cada rosto virado com um limite mais folgado (`LIVENESS_FACE_THRESHOLD`, 0,6), para garantir que é a mesma pessoa do começo ao fim.
+8. Alternativa: `POST /auth/login/pin`, com o email e o PIN.
+9. Cada falha (rosto, movimento ou PIN) incrementa um contador na conta. Na 5ª falha a conta fica bloqueada por 15 minutos. Um login com sucesso zera o contador.
+10. O JWT (1 hora) fica no `localStorage`. A sessão termina sozinha ao expirar ou quando a API responde 401.
 
-A comparação é **1:1**: o email diz quem é a pessoa e o rosto confirma. Isso é mais preciso do que procurar o rosto entre todos os usuários (1:N).
+A comparação do rosto é **1:1**: o email diz quem é a pessoa e o rosto confirma. Isso é mais preciso do que procurar o rosto entre todos os usuários (1:N).
+
+Depois de uma tentativa com falha, a leitura automática só volta quando o rosto sai e entra de novo no quadro (ou com o botão). Isso evita gastar as tentativas do bloqueio em sequência.
+
+## Prova de vida (`packages/liveness`)
+
+O pacote `@repo/liveness` é usado pelo web, para acompanhar o movimento ao vivo, e pela API, para verificar o desafio. Ele estima a pose da cabeça a partir de 4 dos 68 pontos faciais: os cantos externos dos olhos (36 e 45), a ponta do nariz (30) e o queixo (8).
+
+- A posição do nariz é medida em relação ao triângulo olhos-queixo: quanto ele anda na direção da linha dos olhos (giro lateral) e na direção do queixo (giro vertical).
+- Numa cabeça real, a ponta do nariz fica à frente do plano dos olhos. Quando a pessoa vira o rosto, essas medidas mudam.
+- Numa foto, todos os pontos estão no mesmo plano. Girar, inclinar, aproximar ou entortar a foto não muda essas medidas, então o movimento nunca é detectado.
+- A medida não depende da posição do rosto na imagem, do tamanho nem da inclinação lateral da cabeça.
+- O movimento conta a partir de uns 18° para os lados e 11° para cima ou para baixo, sempre comparado com a pose de referência da própria pessoa. O eixo com maior movimento decide a direção.
+- As direções são sorteadas com `crypto.randomInt`, sem repetir duas seguidas.
+
+O pacote também exporta `@repo/liveness/testing`, que gera pontos faciais a partir de um modelo 3D simples de rosto. Os testes usam esse modelo para simular uma pessoa virando a cabeça e uma foto sendo girada.
 
 ## Modelo de dados
 
@@ -67,7 +88,7 @@ O schema fica em `apps/api/prisma/schema.prisma` e as migrations em `apps/api/pr
 | `env.ts` | Leitura e validação das variáveis de ambiente |
 | `db.ts` | Prisma Client singleton com o adapter `pg` |
 | `routes/` | `health`, `auth` e `vault`: só HTTP (validação, status, formato da resposta) |
-| `services/` | Regras de negócio: `users`, `auth` e `vault` |
+| `services/` | Regras de negócio: `users`, `auth`, `liveness` (desafios) e `vault` |
 | `schemas/` | Schemas Zod de entrada |
 | `lib/` | `crypto` (AES), `face` (descriptor e distância), `jwt`, `validation` |
 | `middleware/auth.ts` | `authGuard`: valida o JWT e injeta o `userId` |
@@ -81,7 +102,7 @@ Middlewares globais: `logger` (fora dos testes), `secureHeaders`, CORS restrito 
 | --- | --- |
 | `app/` | Rotas: `/`, `/register`, `/login` e `/vault` |
 | `components/ui/` | Componentes do shadcn/ui |
-| `components/face/` | `FaceCamera`: webcam, detecção ao vivo e captura |
+| `components/face/` | `FaceCamera`: webcam, detecção ao vivo, leitura automática e desafio de movimento |
 | `components/auth/` | Layout das telas de autenticação, PIN mascarado, guardas de rota |
 | `components/vault/` | Lista, card, formulário, gerador de senhas, categorias e tags |
 | `lib/` | Cliente da API, sessão, motor facial, gerador de senhas e hooks |
@@ -105,7 +126,7 @@ Detalhes em [Frontend](/frontend).
 
 | Arquivo | Conteúdo |
 | --- | --- |
-| `docker/api.Dockerfile` | `oven/bun:1.4.4-slim`, instala só o workspace `api`, gera o Prisma Client, roda como usuário `bun`. Também é a imagem do serviço `migrate`. |
+| `docker/api.Dockerfile` | `oven/bun:1.4.4-slim`, instala só o workspace `api` (e o `@repo/liveness`), gera o Prisma Client, roda como usuário `bun`. Também é a imagem do serviço `migrate`. |
 | `docker/web.Dockerfile` | Instala com Bun e roda `next start` em `node:26-slim` como usuário `node`. `NEXT_PUBLIC_API_URL` é um build arg. |
 | `docker/postgres/init/` | Script que cria o banco de testes na primeira inicialização |
 | `.dockerignore` | Deixa de fora `node_modules`, builds, código gerado, modelos e todos os `.env` |
