@@ -1,0 +1,72 @@
+// Schema do EntryFace (Prisma ORM 7).
+// A URL do banco fica em prisma.config.ts (DATABASE_URL).
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id    String @id @default(cuid())
+  email String @unique
+  name  String
+
+  /// Descriptor facial (128 floats) cifrado com AES-256-GCM. Dado biométrico: nunca em texto puro.
+  faceDescriptor String @map("face_descriptor")
+  /// Hash argon2id do PIN de fallback.
+  pinHash        String @map("pin_hash")
+
+  /// Proteção contra força bruta no login (face e PIN).
+  failedLoginAttempts Int       @default(0) @map("failed_login_attempts")
+  lockedUntil         DateTime? @map("locked_until")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  categories Category[]
+  entries    VaultEntry[]
+
+  @@map("users")
+}
+
+model Category {
+  id     String @id @default(cuid())
+  name   String
+  userId String @map("user_id")
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  entries VaultEntry[]
+
+  @@unique([userId, name])
+  @@map("categories")
+}
+
+model VaultEntry {
+  id       String  @id @default(cuid())
+  title    String
+  username String?
+  url      String?
+  /// Senha cifrada com AES-256-GCM (formato "v1:iv:tag:ciphertext" em base64).
+  password String
+  /// Anotações cifradas com AES-256-GCM (mesmo formato), opcionais.
+  notes    String?
+  tags     String[] @default([])
+
+  userId     String    @map("user_id")
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  categoryId String?   @map("category_id")
+  category   Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([userId])
+  @@index([userId, categoryId])
+  @@map("vault_entries")
+}
