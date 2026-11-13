@@ -15,18 +15,48 @@ const envSchema = z.object({
   JWT_SECRET: z.string().min(32, "JWT_SECRET precisa ter ao menos 32 caracteres"),
   JWT_EXPIRES_IN_SECONDS: z.coerce.number().int().positive().default(3600),
 
-  VAULT_ENCRYPTION_KEY: z
+  // Senha da área administrativa (cadastro de alunos).
+  ADMIN_PASSWORD: z.string().min(8, "ADMIN_PASSWORD precisa ter ao menos 8 caracteres"),
+
+  FACE_ENCRYPTION_KEY: z
     .string()
     .refine(
       (value) => Buffer.from(value, "base64").length === 32,
-      "VAULT_ENCRYPTION_KEY precisa ter 32 bytes em base64 (openssl rand -base64 32)",
+      "FACE_ENCRYPTION_KEY precisa ter 32 bytes em base64 (openssl rand -base64 32)",
     ),
 
+  // Endereço da catraca na rede local. A API chama http://<TURNSTILE_IP>/open.
+  TURNSTILE_IP: z
+    .string()
+    .trim()
+    .refine((value) => {
+      try {
+        return new URL(`http://${value}`).host === value.toLowerCase();
+      } catch {
+        return false;
+      }
+    }, "TURNSTILE_IP precisa ser um IP ou host (ex.: 10.162.191.162 ou 10.162.191.162:8080)"),
+  TURNSTILE_TIMEOUT_MS: z.coerce.number().int().min(100).max(30_000).default(3000),
+
+  // Fuso da academia: define qual é "hoje" ao conferir o vencimento do plano.
+  GYM_TIMEZONE: z
+    .string()
+    .default("America/Sao_Paulo")
+    .refine((value) => {
+      try {
+        new Intl.DateTimeFormat("en-CA", { timeZone: value });
+        return true;
+      } catch {
+        return false;
+      }
+    }, "GYM_TIMEZONE precisa ser um fuso IANA (ex.: America/Sao_Paulo)"),
+
   FACE_MATCH_THRESHOLD: z.coerce.number().positive().max(1).default(0.5),
+  // Bloqueio do login administrativo após senhas erradas seguidas.
   MAX_LOGIN_ATTEMPTS: z.coerce.number().int().positive().default(5),
   LOCKOUT_MINUTES: z.coerce.number().int().positive().default(15),
 
-  // Prova de vida no login facial: quantas direções a pessoa precisa olhar.
+  // Prova de vida na catraca: quantas direções a pessoa precisa olhar.
   LIVENESS_STEPS: z.coerce.number().int().min(1).max(4).default(2),
   // Tempo para concluir o desafio depois de recebê-lo.
   LIVENESS_CHALLENGE_TTL_SECONDS: z.coerce.number().int().min(10).max(600).default(60),

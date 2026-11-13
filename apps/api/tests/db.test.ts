@@ -10,53 +10,31 @@ describe("Prisma + PostgreSQL", () => {
     expect(process.env.DATABASE_URL).toEndWith("/entryface_test");
   });
 
-  it("cria e lê um usuário com categoria e entrada do cofre", async () => {
-    const user = await prisma.user.create({
+  it("cria e lê um aluno com os valores padrão", async () => {
+    await prisma.member.create({
       data: {
-        email: "teste@example.com",
         name: "Teste",
+        cpf: "52998224725",
+        plan: "Mensal",
+        planExpiresAt: new Date("2026-12-31T00:00:00.000Z"),
         faceDescriptor: "cifrado",
-        pinHash: "hash",
-        categories: { create: { name: "Trabalho" } },
-      },
-      include: { categories: true },
-    });
-
-    await prisma.vaultEntry.create({
-      data: {
-        title: "GitHub",
-        password: "cifrada",
-        tags: ["dev", "git"],
-        userId: user.id,
-        categoryId: user.categories[0]!.id,
       },
     });
 
-    const found = await prisma.user.findUniqueOrThrow({
-      where: { email: "teste@example.com" },
-      include: { entries: true },
-    });
-
-    expect(found.failedLoginAttempts).toBe(0);
-    expect(found.entries).toHaveLength(1);
-    expect(found.entries[0]!.tags).toEqual(["dev", "git"]);
+    const found = await prisma.member.findUniqueOrThrow({ where: { cpf: "52998224725" } });
+    expect(found.active).toBe(true);
+    expect(found.lastAccessAt).toBeNull();
+    // Coluna DATE: só o dia é guardado.
+    expect(found.planExpiresAt?.toISOString()).toBe("2026-12-31T00:00:00.000Z");
   });
 
-  it("remove entradas e categorias em cascata ao excluir o usuário", async () => {
-    const user = await prisma.user.create({
-      data: {
-        email: "cascata@example.com",
-        name: "Cascata",
-        faceDescriptor: "x",
-        pinHash: "x",
-        entries: { create: { title: "X", password: "x" } },
-        categories: { create: { name: "Y" } },
-      },
-    });
-
-    await prisma.user.delete({ where: { id: user.id } });
-
-    expect(await prisma.vaultEntry.count()).toBe(0);
-    expect(await prisma.category.count()).toBe(0);
+  it("não aceita dois alunos com o mesmo CPF", async () => {
+    const data = { name: "A", cpf: "52998224725", plan: "Mensal", faceDescriptor: "x" };
+    await prisma.member.create({ data });
+    const duplicate = prisma.member.create({ data: { ...data, name: "B" } }).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(await duplicate).toMatchObject({ code: "P2002" });
   });
 });

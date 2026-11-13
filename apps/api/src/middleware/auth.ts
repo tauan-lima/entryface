@@ -1,17 +1,11 @@
 import { createMiddleware } from "hono/factory";
-import { verifyToken } from "../lib/jwt";
-
-export type AuthEnv = {
-  Variables: {
-    userId: string;
-  };
-};
+import { ADMIN_SUBJECT, verifyToken } from "../lib/jwt";
 
 /**
- * Exige `Authorization: Bearer <jwt>` válido e injeta `userId` no contexto.
- * Todas as rotas do cofre usam esse userId para escopar as consultas.
+ * Exige `Authorization: Bearer <jwt>` válido emitido no login administrativo.
+ * Protege o cadastro de alunos; a catraca (/access) é pública.
  */
-export const authGuard = createMiddleware<AuthEnv>(async (c, next) => {
+export const adminGuard = createMiddleware(async (c, next) => {
   const header = c.req.header("Authorization");
   const token = header?.startsWith("Bearer ") ? header.slice(7).trim() : null;
 
@@ -20,7 +14,7 @@ export const authGuard = createMiddleware<AuthEnv>(async (c, next) => {
   }
 
   try {
-    c.set("userId", await verifyToken(token));
+    if ((await verifyToken(token)) !== ADMIN_SUBJECT) throw new Error("Sem permissão");
   } catch {
     return c.json({ error: "Sessão inválida ou expirada" }, 401);
   }

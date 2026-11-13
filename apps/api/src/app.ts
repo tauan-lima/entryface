@@ -5,9 +5,10 @@ import { HTTPException } from "hono/http-exception";
 import { logger } from "hono/logger";
 import { secureHeaders } from "hono/secure-headers";
 import { env } from "./env";
-import { authRoutes } from "./routes/auth";
+import { accessRoutes } from "./routes/access";
+import { adminRoutes } from "./routes/admin";
 import { healthRoutes } from "./routes/health";
-import { vaultRoutes } from "./routes/vault";
+import { memberRoutes } from "./routes/members";
 
 export function createApp() {
   const app = new Hono();
@@ -35,8 +36,9 @@ export function createApp() {
   );
 
   app.route("/health", healthRoutes);
-  app.route("/auth", authRoutes);
-  app.route("/vault", vaultRoutes);
+  app.route("/access", accessRoutes);
+  app.route("/admin", adminRoutes);
+  app.route("/members", memberRoutes);
 
   app.notFound((c) => c.json({ error: "Rota não encontrada" }, 404));
 

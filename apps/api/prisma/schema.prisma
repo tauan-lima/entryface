@@ -1,4 +1,4 @@
-// Schema do EntryFace (Prisma ORM 7).
+// Schema do EntryFace (Prisma ORM 7): catraca de academia com reconhecimento facial.
 // A URL do banco fica em prisma.config.ts (DATABASE_URL).
 
 generator client {
@@ -10,63 +10,31 @@ datasource db {
   provider = "postgresql"
 }
 
-model User {
-  id    String @id @default(cuid())
-  email String @unique
+/// Aluno da academia. A catraca identifica o aluno pelo rosto e libera se o plano estiver em dia.
+model Member {
+  id    String  @id @default(cuid())
   name  String
+  /// Só os 11 dígitos, sem pontuação.
+  cpf   String  @unique
+  email String?
+  phone String?
+
+  /// Nome do plano mostrado na catraca (ex.: "Mensal", "Anual").
+  plan          String
+  /// Último dia em que o plano vale. Sem data, o plano não vence.
+  planExpiresAt DateTime? @map("plan_expires_at") @db.Date
+  /// Aluno desativado não passa na catraca, mesmo com o plano em dia.
+  active        Boolean   @default(true)
 
   /// Descriptor facial (128 floats) cifrado com AES-256-GCM. Dado biométrico: nunca em texto puro.
   faceDescriptor String @map("face_descriptor")
-  /// Hash argon2id do PIN de fallback.
-  pinHash        String @map("pin_hash")
 
-  /// Proteção contra força bruta no login (face e PIN).
-  failedLoginAttempts Int       @default(0) @map("failed_login_attempts")
-  lockedUntil         DateTime? @map("locked_until")
+  /// Última vez que a catraca foi liberada para o aluno.
+  lastAccessAt DateTime? @map("last_access_at")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  categories Category[]
-  entries    VaultEntry[]
-
-  @@map("users")
-}
-
-model Category {
-  id     String @id @default(cuid())
-  name   String
-  userId String @map("user_id")
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  createdAt DateTime @default(now()) @map("created_at")
-
-  entries VaultEntry[]
-
-  @@unique([userId, name])
-  @@map("categories")
-}
-
-model VaultEntry {
-  id       String  @id @default(cuid())
-  title    String
-  username String?
-  url      String?
-  /// Senha cifrada com AES-256-GCM (formato "v1:iv:tag:ciphertext" em base64).
-  password String
-  /// Anotações cifradas com AES-256-GCM (mesmo formato), opcionais.
-  notes    String?
-  tags     String[] @default([])
-
-  userId     String    @map("user_id")
-  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  categoryId String?   @map("category_id")
-  category   Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
-
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
-
-  @@index([userId])
-  @@index([userId, categoryId])
-  @@map("vault_entries")
+  @@index([name])
+  @@map("members")
 }

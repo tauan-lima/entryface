@@ -3,7 +3,7 @@ import { env } from "../env";
 
 /**
  * Criptografia simétrica AES-256-GCM para dados sensíveis em repouso
- * (senhas do cofre, anotações e descriptors faciais).
+ * (descriptors faciais dos alunos).
  *
  * Formato salvo no banco: "v1:<iv>:<authTag>:<ciphertext>" (partes em base64).
  * - IV aleatório de 12 bytes por operação (recomendado para GCM).
@@ -16,7 +16,7 @@ const VERSION = "v1";
 const IV_LENGTH = 12;
 const AUTH_TAG_LENGTH = 16;
 
-const key = Buffer.from(env.VAULT_ENCRYPTION_KEY, "base64");
+const key = Buffer.from(env.FACE_ENCRYPTION_KEY, "base64");
 
 export function encrypt(plaintext: string): string {
   const iv = randomBytes(IV_LENGTH);
@@ -60,13 +60,4 @@ export function decrypt(payload: string): string {
     decipher.update(Buffer.from(dataB64, "base64")),
     decipher.final(),
   ]).toString("utf8");
-}
-
-/** Conveniência para campos opcionais (ex.: anotações). */
-export function encryptOptional(value: string | null | undefined) {
-  return value ? encrypt(value) : null;
-}
-
-export function decryptOptional(value: string | null | undefined) {
-  return value ? decrypt(value) : null;
 }
