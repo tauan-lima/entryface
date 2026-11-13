@@ -4,13 +4,13 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "@/lib/session";
 
-/** Login e cadastro não fazem sentido com sessão ativa: manda direto para o cofre. */
+/** O login não faz sentido com sessão ativa: manda direto para o cadastro de alunos. */
 export function RedirectIfAuthenticated() {
   const { status } = useSession();
   const router = useRouter();
 
   useEffect(() => {
-    if (status === "authenticated") router.replace("/vault");
+    if (status === "authenticated") router.replace("/admin");
   }, [status, router]);
 
   return null;

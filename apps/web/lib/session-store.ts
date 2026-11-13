@@ -1,17 +1,16 @@
-import type { AuthResponse, User } from "./api";
+import type { AuthResponse } from "./api";
 
 /**
- * Sessão (JWT) persistida no localStorage, exposta como "external store"
- * para o React via useSyncExternalStore.
+ * Sessão administrativa (JWT) persistida no localStorage, exposta como
+ * "external store" para o React via useSyncExternalStore.
  */
 export type StoredSession = {
   token: string;
   /** Epoch em ms. */
   expiresAt: number;
-  user: User;
 };
 
-export const SESSION_STORAGE_KEY = "entryface.session";
+export const SESSION_STORAGE_KEY = "entryface.adminSession";
 
 const listeners = new Set<() => void>();
 let cache: { raw: string | null; value: StoredSession | null } = {
@@ -48,7 +47,6 @@ export function saveSession(response: AuthResponse) {
   const session: StoredSession = {
     token: response.token,
     expiresAt: Date.now() + response.expiresIn * 1000,
-    user: response.user,
   };
   window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
   notify();

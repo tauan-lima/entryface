@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ShieldCheckIcon } from "lucide-react";
+import { ScanFaceIcon } from "lucide-react";
 import {
   Card,
   CardContent,
@@ -9,7 +9,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 
-/** Layout comum das telas de login e cadastro. */
+/** Layout da tela de login administrativo. */
 export function AuthShell({
   title,
   description,
@@ -24,7 +24,7 @@ export function AuthShell({
   return (
     <main className="flex min-h-svh flex-col items-center justify-center gap-6 px-4 py-10">
       <Link href="/" className="flex items-center gap-2 font-semibold">
-        <ShieldCheckIcon className="size-5" aria-hidden />
+        <ScanFaceIcon className="size-5" aria-hidden />
         EntryFace
       </Link>
       <Card className="w-full max-w-md">

@@ -22,7 +22,7 @@ describe("apiRequest", () => {
 
   it("envia JSON, Authorization e query string", async () => {
     const fetchMock = mockFetch(200, { ok: true });
-    await apiRequest("/vault/entries", {
+    await apiRequest("/members", {
       method: "POST",
       body: { a: 1 },
       token: "jwt",
@@ -30,7 +30,7 @@ describe("apiRequest", () => {
     });
 
     const [url, init] = fetchMock.mock.calls[0] as unknown as [URL, RequestInit];
-    expect(url.toString()).toBe("http://localhost:3001/vault/entries?search=git");
+    expect(url.toString()).toBe("http://localhost:3001/members?search=git");
     expect(init.headers).toEqual({
       "Content-Type": "application/json",
       Authorization: "Bearer jwt",
@@ -44,7 +44,7 @@ describe("apiRequest", () => {
       details: [{ path: "email", message: "Email inválido" }],
     });
 
-    const error = await apiRequest("/auth/register", { method: "POST", body: {} }).catch(
+    const error = await apiRequest("/members", { method: "POST", body: {} }).catch(
       (e: unknown) => e,
     );
     expect(error).toBeInstanceOf(ApiError);
@@ -54,7 +54,7 @@ describe("apiRequest", () => {
 
   it("expõe retryAfterSeconds no bloqueio (429)", async () => {
     mockFetch(429, { error: "Muitas tentativas", retryAfterSeconds: 900 });
-    const error = (await apiRequest("/auth/login/pin").catch((e: unknown) => e)) as ApiError;
+    const error = (await apiRequest("/admin/login").catch((e: unknown) => e)) as ApiError;
     expect(error.retryAfterSeconds).toBe(900);
   });
 
@@ -63,11 +63,11 @@ describe("apiRequest", () => {
     setUnauthorizedHandler(handler);
 
     mockFetch(401, { error: "Credenciais inválidas" });
-    await apiRequest("/auth/login/pin").catch(() => {});
+    await apiRequest("/admin/login").catch(() => {});
     expect(handler).not.toHaveBeenCalled();
 
     mockFetch(401, { error: "Sessão inválida" });
-    await apiRequest("/vault/entries", { token: "expirado" }).catch(() => {});
+    await apiRequest("/members", { token: "expirado" }).catch(() => {});
     expect(handler).toHaveBeenCalledTimes(1);
   });
 
@@ -83,6 +83,6 @@ describe("apiRequest", () => {
 
   it("aceita 204 sem corpo", async () => {
     mockFetch(204, null);
-    expect(await apiRequest("/vault/entries/1", { method: "DELETE" })).toBeNull();
+    expect(await apiRequest("/members/1", { method: "DELETE" })).toBeNull();
   });
 });

@@ -6,28 +6,31 @@ import type { Direction, Point } from "@repo/liveness";
  */
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001";
 
-export type User = {
-  id: string;
-  email: string;
-  name: string;
-  createdAt: string;
-};
-
+/** Sessão do login administrativo. */
 export type AuthResponse = {
   token: string;
   expiresIn: number;
-  user: User;
 };
 
 export type FieldError = { path: string; message: string };
 
 type FaceSamplePayload = { descriptor: number[]; landmarks: Point[] };
 
-export type FaceLoginInput = {
-  email: string;
+export type FaceAccessInput = {
   challengeId: string;
   neutral: FaceSamplePayload;
   steps: (FaceSamplePayload & { direction: Direction })[];
+};
+
+/** "granted": pode passar; "inactive": aluno desativado; "expired": plano vencido. */
+export type AccessStatus = "granted" | "inactive" | "expired";
+
+export type AccessResult = {
+  granted: boolean;
+  status: AccessStatus;
+  /** A catraca confirmou a liberação. Só pode ser true quando `granted`. */
+  turnstileOpened: boolean;
+  member: { name: string; plan: string; planExpiresAt: string | null };
 };
 
 export class ApiError extends Error {
@@ -101,29 +104,22 @@ export async function apiRequest<T>(
   return data as T;
 }
 
-export const authApi = {
-  register(input: {
-    name: string;
-    email: string;
-    pin: string;
-    faceDescriptor: number[];
-  }) {
-    return apiRequest<AuthResponse>("/auth/register", { method: "POST", body: input });
-  },
+/** Tela da catraca: identificação pelo rosto, sem login. */
+export const accessApi = {
   /** Desafio de prova de vida: direções sorteadas pelo servidor, uso único. */
   createChallenge() {
     return apiRequest<{ challengeId: string; directions: Direction[]; expiresIn: number }>(
-      "/auth/login/challenge",
+      "/access/challenge",
       { method: "POST" },
     );
   },
-  loginWithFace(input: FaceLoginInput) {
-    return apiRequest<AuthResponse>("/auth/login/face", { method: "POST", body: input });
+  passWithFace(input: FaceAccessInput) {
+    return apiRequest<AccessResult>("/access/face", { method: "POST", body: input });
   },
-  loginWithPin(email: string, pin: string) {
-    return apiRequest<AuthResponse>("/auth/login/pin", {
-      method: "POST",
-      body: { email, pin },
-    });
+};
+
+export const adminApi = {
+  login(password: string) {
+    return apiRequest<AuthResponse>("/admin/login", { method: "POST", body: { password } });
   },
 };

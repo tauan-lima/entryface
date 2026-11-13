@@ -29,7 +29,6 @@ export function useSession() {
   return {
     status,
     session: session ?? null,
-    user: session?.user ?? null,
     token: session?.token ?? null,
     signIn: saveSession,
     signOut: clearSession,

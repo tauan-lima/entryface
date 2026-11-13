@@ -2,31 +2,36 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { LogOutIcon, ShieldCheckIcon } from "lucide-react";
+import { LogOutIcon, MonitorIcon, ScanFaceIcon } from "lucide-react";
 import { toast } from "sonner";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { useSession } from "@/lib/session";
 
-export function VaultHeader() {
-  const { user, signOut } = useSession();
+export function AdminHeader() {
+  const { signOut } = useSession();
   const router = useRouter();
 
   function logout() {
     signOut();
-    toast.info("Você saiu do cofre.");
-    router.replace("/login");
+    toast.info("Você saiu da recepção.");
+    router.replace("/admin/login");
   }
 
   return (
     <header className="border-b">
-      <div className="mx-auto flex h-14 w-full max-w-5xl items-center justify-between gap-4 px-4 sm:px-6">
-        <Link href="/vault" className="flex items-center gap-2 font-semibold">
-          <ShieldCheckIcon className="size-5" aria-hidden />
+      <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
+        <Link href="/admin" className="flex items-center gap-2 font-semibold">
+          <ScanFaceIcon className="size-5" aria-hidden />
           EntryFace
         </Link>
         <div className="flex items-center gap-2">
-          <span className="hidden text-sm text-muted-foreground sm:inline">{user?.name}</span>
+          <Button asChild variant="ghost" size="sm">
+            <Link href="/">
+              <MonitorIcon aria-hidden />
+              Tela da catraca
+            </Link>
+          </Button>
           <ThemeToggle />
           <Button variant="outline" size="sm" onClick={logout}>
             <LogOutIcon aria-hidden />

@@ -6,15 +6,15 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useSession } from "@/lib/session";
 
 /**
- * Proteção de rota no cliente: sem sessão válida, manda para o login.
- * A proteção real dos dados está na API (todas as rotas do cofre exigem JWT).
+ * Proteção de rota no cliente: sem sessão administrativa, manda para o login.
+ * A proteção real dos dados está na API (as rotas de alunos exigem JWT).
  */
 export function RequireAuth({ children }: { children: React.ReactNode }) {
   const { status } = useSession();
   const router = useRouter();
 
   useEffect(() => {
-    if (status === "unauthenticated") router.replace("/login");
+    if (status === "unauthenticated") router.replace("/admin/login");
   }, [status, router]);
 
   if (status !== "authenticated") {
