@@ -69,7 +69,7 @@ Comparar só o rosto deixava uma foto da pessoa abrir o cofre. Agora o login fac
 | Prova de vida feita a partir de dados que o navegador envia | Barra a foto na frente da câmera. Mas quem modificar o cliente e tiver o descriptor de uma pessoa pode montar pontos faciais falsos que imitam o movimento. | Prova de vida no servidor, com imagens (ex.: AWS Rekognition Face Liveness) |
 | Vídeo ou deepfake ao vivo | Um vídeo gravado só passa se acertar a sequência sorteada (1 em 12 com 2 passos). Um rosto manipulado em tempo real pode seguir as setas. | Mais passos (`LIVENESS_STEPS`), piscar como desafio extra, ou prova de vida no servidor |
 | A API aceita qualquer descriptor | Quem obtiver o vetor de uma pessoa pode reproduzi-lo sem a câmera. O descriptor fica cifrado no banco, mas trafega na requisição. | Captura e verificação no servidor, ou um segundo fator |
-| Limites de movimento calibrados com um modelo sintético | Em câmeras reais, os limites (cerca de 18° e 11°) podem precisar de ajuste | Ajustar `DEFAULT_THRESHOLDS` no `@repo/liveness` com testes reais |
+| Limites de movimento calibrados com um modelo sintético | Em câmeras reais, os limites (cerca de 10° e 8°) podem precisar de ajuste | Ajustar `DEFAULT_THRESHOLDS` no `@repo/liveness` com testes reais |
 | Desafios na memória da API | Reiniciar a API invalida os pendentes; com várias instâncias, um desafio criado numa não existe na outra | Armazenamento compartilhado (ex.: Redis) |
 | Sem prova de vida no PIN e no cadastro | O PIN não é biométrico; no cadastro, uma foto cadastra um rosto, mas só na conta de quem está se cadastrando | Exigir o desafio também no cadastro |
 | PIN de 6 dígitos | Espaço pequeno; a proteção depende do bloqueio por conta | Senha mestra mais longa |

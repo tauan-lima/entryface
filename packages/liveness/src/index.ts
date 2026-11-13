@@ -28,8 +28,15 @@ export type Pose = { yaw: number; pitch: number };
 /** Quanto a pose precisa mudar em relação à referência para contar como movimento. */
 export type Thresholds = { yaw: number; pitch: number };
 
-// Cerca de 18° de giro lateral e 10° vertical num rosto real.
-export const DEFAULT_THRESHOLDS: Thresholds = { yaw: 0.08, pitch: 0.05 };
+// Cerca de 10° de giro lateral e 8° vertical num rosto real: um movimento leve já conta.
+// Uma foto continua sem passar, porque nela o deslocamento é zero em qualquer ângulo.
+export const DEFAULT_THRESHOLDS: Thresholds = { yaw: 0.045, pitch: 0.035 };
+
+/**
+ * Num movimento pedido, o outro eixo pode mexer junto (ex.: virar para o lado e
+ * baixar um pouco a cabeça). Só recusa se o outro eixo for bem maior que o pedido.
+ */
+const CROSS_AXIS_TOLERANCE = 1.5;
 
 // Índices do padrão iBUG 68 (o face-api usa o mesmo).
 const RIGHT_EYE_OUTER = 36; // olho direito da pessoa: lado esquerdo da imagem da câmera
@@ -103,10 +110,28 @@ export function detectDirection(
   return vertical > 0 ? "up" : "down";
 }
 
-/** De volta à frente: movimento bem abaixo do limite nos dois eixos. */
+/**
+ * A pessoa fez o movimento pedido? Mais tolerante que `detectDirection`: basta
+ * passar do limite no eixo pedido, mesmo que o outro eixo também tenha mexido.
+ */
+export function matchesDirection(
+  pose: Pose,
+  baseline: Pose,
+  direction: Direction,
+  thresholds = DEFAULT_THRESHOLDS,
+): boolean {
+  const { horizontal, vertical } = poseOffset(pose, baseline, thresholds);
+  const horizontalMove = direction === "left" || direction === "right";
+  const along = horizontalMove ? horizontal : vertical;
+  const across = horizontalMove ? vertical : horizontal;
+  const moved = direction === "right" || direction === "up" ? along : -along;
+  return moved >= 1 && Math.abs(across) <= moved * CROSS_AXIS_TOLERANCE;
+}
+
+/** De volta à frente: movimento abaixo do limite nos dois eixos. */
 export function isFacingForward(pose: Pose, baseline: Pose, thresholds = DEFAULT_THRESHOLDS) {
   const { horizontal, vertical } = poseOffset(pose, baseline, thresholds);
-  return Math.max(Math.abs(horizontal), Math.abs(vertical)) < 0.7;
+  return Math.max(Math.abs(horizontal), Math.abs(vertical)) < 0.8;
 }
 
 /**

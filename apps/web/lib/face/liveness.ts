@@ -7,6 +7,7 @@ import {
   detectDirection,
   estimatePose,
   isFacingForward,
+  matchesDirection,
   type Direction,
   type Point,
   type Pose,
@@ -35,8 +36,12 @@ type Options = {
   intervalMs?: number;
 };
 
-/** Frames seguidos na pose certa antes de aceitar (evita ruído de um frame só). */
-const STABLE_FRAMES = 2;
+/**
+ * Leituras completas (com descriptor) tentadas depois que a pose certa aparece.
+ * A leitura completa é a confirmação do movimento: se uma delas sair da pose
+ * (a pessoa já começou a voltar), as próximas ainda podem pegar o movimento.
+ */
+const CONFIRM_ATTEMPTS = 3;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -54,28 +59,46 @@ function abortError() {
 }
 
 /**
- * Espera até `matches(pose)` ser verdadeiro por alguns frames seguidos.
- * `onPose` recebe cada pose lida (para feedback). Lança erro ao estourar o tempo.
+ * Espera até `matches(pose)` ser verdadeiro num frame.
+ * `onPose` recebe cada pose lida (para feedback). Lança erro ao estourar o prazo.
  */
 async function waitForPose(
   video: HTMLVideoElement,
   matches: (pose: Pose) => boolean,
-  { signal, stepTimeoutMs = 8000, intervalMs = 120 }: Options,
+  deadline: number,
+  { signal, intervalMs = 120 }: Options,
   onPose?: (pose: Pose) => void,
 ) {
-  const deadline = Date.now() + stepTimeoutMs;
-  let stable = 0;
   while (Date.now() < deadline) {
     if (signal?.aborted) throw abortError();
     const { count, landmarks } = await detectFace(video);
     if (count > 1) throw new FaceCaptureError("multiple-faces");
     const pose = poseOf(landmarks);
     if (pose) onPose?.(pose);
-    stable = pose && matches(pose) ? stable + 1 : 0;
-    if (stable >= STABLE_FRAMES) return;
+    if (pose && matches(pose)) return;
     await sleep(intervalMs);
   }
   throw new FaceCaptureError("challenge-timeout");
+}
+
+/** Leitura completa na pose pedida, ou null se nenhuma tentativa ficou na pose. */
+async function confirmPose(
+  video: HTMLVideoElement,
+  matches: (pose: Pose) => boolean,
+): Promise<FaceSample | null> {
+  for (let attempt = 0; attempt < CONFIRM_ATTEMPTS; attempt++) {
+    let sample: FaceSample;
+    try {
+      sample = await captureSample(video, { attempts: 1 });
+    } catch (error) {
+      // Rosto perdido num frame (comum com a cabeça virada): tenta o próximo.
+      if (error instanceof FaceCaptureError && error.code === "no-face") continue;
+      throw error;
+    }
+    const pose = poseOf(sample.landmarks);
+    if (pose && matches(pose)) return sample;
+  }
+  return null;
 }
 
 export async function runLivenessChallenge(
@@ -87,34 +110,37 @@ export async function runLivenessChallenge(
   const steps: ChallengeStep[] = [];
   const total = directions.length;
 
+  const stepTimeoutMs = options.stepTimeoutMs ?? 8000;
+
   for (const [step, direction] of directions.entries()) {
     const report = (phase: ChallengeStatus["phase"], wrongDirection = false) =>
       options.onStatus?.({ step, total, direction, phase, wrongDirection });
 
     if (step > 0) {
       report("center");
-      await waitForPose(video, (pose) => isFacingForward(pose, baseline), options);
+      await waitForPose(
+        video,
+        (pose) => isFacingForward(pose, baseline),
+        Date.now() + stepTimeoutMs,
+        options,
+      );
     }
 
     report("turn");
+    const matches = (pose: Pose) => matchesDirection(pose, baseline, direction);
+    const deadline = Date.now() + stepTimeoutMs;
     let lastWrong = false;
     // Repete até a leitura completa (com descriptor) também estar na pose certa.
     for (;;) {
-      await waitForPose(
-        video,
-        (pose) => detectDirection(pose, baseline) === direction,
-        options,
-        (pose) => {
-          const seen = detectDirection(pose, baseline);
-          const wrong = seen !== null && seen !== direction;
-          if (wrong !== lastWrong) {
-            lastWrong = wrong;
-            report("turn", wrong);
-          }
-        },
-      );
-      const sample = await captureSample(video, { attempts: 2 });
-      if (detectDirection(estimatePose(sample.landmarks), baseline) === direction) {
+      await waitForPose(video, matches, deadline, options, (pose) => {
+        const wrong = !matches(pose) && detectDirection(pose, baseline) !== null;
+        if (wrong !== lastWrong) {
+          lastWrong = wrong;
+          report("turn", wrong);
+        }
+      });
+      const sample = await confirmPose(video, matches);
+      if (sample) {
         steps.push({ ...sample, direction });
         break;
       }

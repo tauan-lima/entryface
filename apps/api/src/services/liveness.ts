@@ -1,7 +1,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import {
-  detectDirection,
   estimatePose,
+  matchesDirection,
   randomDirections,
   type Direction,
   type Point,
@@ -73,7 +73,7 @@ export function verifyMovements(
     return steps.every(
       (step, index) =>
         step.direction === challenge.directions[index] &&
-        detectDirection(estimatePose(step.landmarks), baseline) === step.direction,
+        matchesDirection(estimatePose(step.landmarks), baseline, step.direction),
     );
   } catch {
     // Pontos faciais com geometria impossível: não é um rosto válido.
