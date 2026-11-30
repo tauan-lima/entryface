@@ -1,12 +1,16 @@
 #include <ESP8266WiFi.h>
 #include <ESP8266mDNS.h>
 #include <ESP8266WebServer.h>
+#include <Servo.h>
+
+Servo microServo;
 
 const char* ssid = "Galaxy A115641";
 const char* password = "...";
 const char* hostname = "meu-esp";
-const byte ledClose = D2;
-const byte ledOpen  = D5;
+
+const byte pinoServo = D7;
+const int anguloInicial = 180;
 
 bool catracaState = false;
 unsigned long catracaUntil = 0;
@@ -27,19 +31,22 @@ void handleOptions() {
 void passagem() {
   catracaState = true;
   catracaUntil = millis() + 4000;          // agenda, não bloqueia
-  applyLeds();                              
+  changeTicket();                              
   sendWithCORS(200, "text/plain", "OK");
 }
 
-void applyLeds() {
-  digitalWrite(ledOpen,  catracaState ? HIGH : LOW);
-  digitalWrite(ledClose, catracaState ? LOW  : HIGH);
+void changeTicket() {
+  microServo.write(catracaState ? 0 : 180);
 }
 
+// void changeTicket() {
+//   digitalWrite(ledOpen,  catracaState ? HIGH : LOW);
+//   digitalWrite(ledClose, catracaState ? LOW  : HIGH);
+// }
+
 void setup() {
-  pinMode(ledClose, OUTPUT);
-  pinMode(ledOpen,  OUTPUT);
-  applyLeds();
+  microServo.attach(pinoServo);
+  microServo.write(anguloInicial);
 
   Serial.begin(115200);
   WiFi.begin(ssid, password);
@@ -64,7 +71,7 @@ void setup() {
 void loop() {
   if (catracaState && millis() >= catracaUntil) {
     catracaState = false;
-    applyLeds();
+    changeTicket();
   }
   server.handleClient();
   MDNS.update();
