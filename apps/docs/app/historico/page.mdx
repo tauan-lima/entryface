@@ -2,7 +2,7 @@ export const metadata = { title: "Histórico de construção" };
 
 # Histórico de construção
 
-Registro do passo a passo da construção do EntryFace: o que foi feito em cada etapa, as decisões tomadas e os problemas encontrados no caminho.
+Registro do passo a passo da construção do EntryFace: o que foi feito em cada etapa, as decisões tomadas e os problemas encontrados no caminho. As primeiras etapas descrevem a versão inicial do projeto, um cofre de senhas com login facial. A última seção conta a mudança para a cancela de condomínio.
 
 ## Decisões iniciais
 
@@ -31,6 +31,7 @@ Registro do passo a passo da construção do EntryFace: o que foi feito em cada 
 - [x] Docker Compose da aplicação inteira
 - [x] 11. Documentação (esta página e as demais)
 - [x] Prova de vida por movimento da cabeça no login facial
+- [x] Cancela de estacionamento de condomínio
 
 ### 1. Scaffold da API
 
@@ -156,12 +157,27 @@ Pedido depois das etapas da interface: subir banco, API e web com um comando.
 
 **Ainda não validado:** o fluxo com uma webcam real. Os limites de movimento foram calibrados com o modelo 3D sintético.
 
+### Cancela de estacionamento de condomínio
+
+Depois de uma fase como catraca de academia (alunos com plano e vencimento, identificação 1:N e chamada a um ESP8266), o projeto mudou de história: agora é a cancela do estacionamento de um condomínio, liberada pelo rosto do morador.
+
+- Modelo `Member` (tabela `members`) virou `Resident` (tabela `residents`). Saíram `plan` e `plan_expires_at`; entraram `unit` (unidade) e `vehicle_plate` (placa, só informativa).
+- A migration `20261202120000_condominium_residents` renomeia a tabela e preserva os cadastros. Os moradores que já existiam ficam com a unidade "A definir" até a portaria editar.
+- A regra de liberação ficou mais simples: rosto reconhecido e morador ativo. Sem vencimento, a variável `GYM_TIMEZONE` foi removida.
+- Rotas `/members` viraram `/residents`. A resposta de `POST /access/face` passou a trazer `gateOpened` e `resident: { name, unit }`.
+- Variáveis `TURNSTILE_IP` e `TURNSTILE_TIMEOUT_MS` viraram `GATE_IP` e `GATE_TIMEOUT_MS`.
+- No web, a tela da catraca virou a da cancela (`GateKiosk`) e a recepção virou a portaria, com cadastro de unidade e placa e busca por nome, unidade, placa ou CPF.
+- O firmware foi para `apps/cancela/cancela.ino` e mantém a cancela aberta por 10 s, com o fechamento calculado de um jeito que continua certo quando o `millis()` dá a volta.
+- As páginas desta documentação, que ainda descreviam a primeira versão (cofre de senhas), foram reescritas.
+
+**Problema encontrado:** a busca por placa "abc-1d" também trazia moradores cujo CPF começava com "1", porque os dígitos eram extraídos de qualquer texto. A busca por CPF agora só vale quando o texto tem apenas dígitos e pontuação.
+
 ## Números atuais
 
 | Workspace | Testes |
 | --- | --- |
-| `apps/api` | 69 (integração com Postgres real) |
-| `apps/web` | 54 |
+| `apps/api` | 53 (integração com Postgres real) |
+| `apps/web` | 36 |
 | `packages/liveness` | 21 |
 
 ## Dicas registradas no caminho

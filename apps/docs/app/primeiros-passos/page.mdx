@@ -8,6 +8,7 @@ export const metadata = { title: "Primeiros passos" };
 - Node.js 24 ou mais recente (usado pelo Next.js)
 - Docker com Docker Compose
 - Uma webcam e um navegador com WebGL (Chrome, Edge, Firefox ou Safari recentes)
+- Para a cancela de verdade: um ESP8266 com o sketch `apps/cancela/cancela.ino` na mesma rede da API
 
 > A webcam só funciona em `localhost` ou em `https`. Abrir o web por um IP da rede (ex.: `http://192.168.0.10:3000`) bloqueia a câmera.
 
@@ -17,13 +18,14 @@ O `docker-compose.yml` da raiz sobe o banco, aplica as migrations, e sobe a API 
 
 ```sh
 cp .env.example .env
-# Preencha JWT_SECRET e VAULT_ENCRYPTION_KEY. Gere cada um com:
+# Preencha JWT_SECRET, FACE_ENCRYPTION_KEY, ADMIN_PASSWORD e GATE_IP.
+# Gere os segredos com:
 openssl rand -base64 32
 
 docker compose up -d --build
 ```
 
-- Web: http://localhost:3000
+- Web: http://localhost:3000 (cancela em `/`, portaria em `/admin`)
 - API: http://localhost:3001
 
 Os serviços sobem nesta ordem, cada um esperando o anterior:
@@ -58,7 +60,7 @@ Só o banco roda no Docker. API, web e docs rodam com hot reload.
 bun install
 docker compose up -d db
 
-cp apps/api/.env.example apps/api/.env       # preencha JWT_SECRET e VAULT_ENCRYPTION_KEY
+cp apps/api/.env.example apps/api/.env       # preencha os mesmos segredos e o GATE_IP
 cp apps/web/.env.example apps/web/.env.local
 
 cd apps/api && bun run db:migrate && cd ../..
@@ -75,7 +77,16 @@ Para subir um app só: `bunx turbo run dev --filter=web` (ou `api`, `docs`).
 
 O `dev` e o `build` do web copiam automaticamente os modelos do face-api de `node_modules` para `apps/web/public/models` (pasta fora do git). Para copiar manualmente: `cd apps/web && bun run models:copy`.
 
-> O modo Docker e o modo dev usam o mesmo volume do banco. Use os mesmos `JWT_SECRET` e `VAULT_ENCRYPTION_KEY` no `.env` da raiz e no `apps/api/.env`. Com outra `VAULT_ENCRYPTION_KEY`, as senhas e os rostos já salvos ficam ilegíveis.
+> O modo Docker e o modo dev usam o mesmo volume do banco. Use a mesma `FACE_ENCRYPTION_KEY` no `.env` da raiz e no `apps/api/.env`. Com outra chave, os rostos já cadastrados ficam ilegíveis.
+
+## Cancela (ESP8266)
+
+1. Abra `apps/cancela/cancela.ino` na Arduino IDE com o pacote de placas ESP8266 instalado.
+2. Preencha `ssid` e `password` da rede Wi-Fi.
+3. Grave na placa e veja o IP no monitor serial (115200 baud).
+4. Coloque esse IP em `GATE_IP` no `.env` da API.
+
+Sem o ESP8266, a API continua funcionando: a tela mostra "A cancela não respondeu" depois de `GATE_TIMEOUT_MS`.
 
 ## Variáveis de ambiente
 
@@ -84,7 +95,9 @@ O `dev` e o `build` do web copiam automaticamente os modelos do face-api de `nod
 | Variável | Obrigatória | Padrão | Descrição |
 | --- | --- | --- | --- |
 | `JWT_SECRET` | sim | - | Segredo do JWT, no mínimo 32 caracteres |
-| `VAULT_ENCRYPTION_KEY` | sim | - | Chave AES-256: 32 bytes em base64 |
+| `FACE_ENCRYPTION_KEY` | sim | - | Chave AES-256 dos descriptors: 32 bytes em base64 |
+| `ADMIN_PASSWORD` | sim | - | Senha da portaria, no mínimo 8 caracteres |
+| `GATE_IP` | sim | - | IP (ou host:porta) do ESP8266 da cancela |
 | `WEB_PORT` | não | `3000` | Porta do web no host |
 | `API_PORT` | não | `3001` | Porta da API no host |
 | `DB_PORT` | não | `5433` | Porta do Postgres no host |
@@ -99,12 +112,16 @@ O `dev` e o `build` do web copiam automaticamente os modelos do face-api de `nod
 | `WEB_ORIGIN` | `http://localhost:3000` | Origem liberada no CORS |
 | `DATABASE_URL` | - | Conexão do Postgres (obrigatória) |
 | `JWT_SECRET` | - | Obrigatória, mínimo de 32 caracteres |
-| `JWT_EXPIRES_IN_SECONDS` | `3600` | Duração da sessão |
-| `VAULT_ENCRYPTION_KEY` | - | Obrigatória, 32 bytes em base64 |
+| `JWT_EXPIRES_IN_SECONDS` | `3600` | Duração da sessão da portaria |
+| `ADMIN_PASSWORD` | - | Obrigatória, mínimo de 8 caracteres |
+| `FACE_ENCRYPTION_KEY` | - | Obrigatória, 32 bytes em base64 |
+| `GATE_IP` | - | Obrigatória. A API chama `http://<GATE_IP>/open` |
+| `GATE_TIMEOUT_MS` | `3000` | Tempo máximo esperando a cancela responder |
+| `GATE_OPEN_DELAY_MS` | `1500` | Pausa entre concluir a prova de vida e mandar a cancela abrir (0 a 10000) |
 | `FACE_MATCH_THRESHOLD` | `0.5` | Distância máxima entre descriptors para considerar o mesmo rosto |
-| `MAX_LOGIN_ATTEMPTS` | `5` | Falhas seguidas antes do bloqueio |
+| `MAX_LOGIN_ATTEMPTS` | `5` | Senhas erradas seguidas antes do bloqueio da portaria |
 | `LOCKOUT_MINUTES` | `15` | Duração do bloqueio |
-| `LIVENESS_STEPS` | `2` | Quantas direções (1 a 4) a pessoa precisa olhar no login |
+| `LIVENESS_STEPS` | `2` | Quantas direções (1 a 4) a pessoa precisa olhar na cancela |
 | `LIVENESS_CHALLENGE_TTL_SECONDS` | `60` | Prazo para concluir o desafio |
 | `LIVENESS_FACE_THRESHOLD` | `0.6` | Distância máxima do rosto com a cabeça virada |
 
@@ -126,7 +143,7 @@ Na raiz (rodam em todos os workspaces pelo Turborepo):
 | --- | --- |
 | `bun run dev` | Sobe api, web e docs em modo dev |
 | `bun run build` | Build de todos os apps |
-| `bun run test` | Testes da API e do web |
+| `bun run test` | Testes da API, do web e do `@repo/liveness` |
 | `bun run lint` | ESLint com `--max-warnings 0` |
 | `bun run check-types` | Checagem de tipos |
 | `bun run format` | Prettier |
@@ -150,8 +167,8 @@ docker compose up -d db
 bun run test
 ```
 
-- API: 69 testes de integração contra o Postgres real (banco `entryface_test`).
-- Web: 54 testes com happy-dom e Testing Library. A câmera e o motor facial são simulados.
+- API: 53 testes de integração contra o Postgres real (banco `entryface_test`). A chamada à cancela é simulada.
+- Web: 36 testes com happy-dom e Testing Library. A câmera e o motor facial são simulados.
 - `packages/liveness`: 21 testes da estimativa de pose, incluindo fotos giradas e inclinadas.
 
 O banco `entryface_test` é criado pelo script `docker/postgres/init/01-create-test-db.sql` na primeira vez que o volume é criado. Se o volume já existia antes desse script, crie o banco manualmente:
@@ -167,10 +184,11 @@ docker exec entryface-db createdb -U entryface entryface_test
 | "Permissão da câmera negada" | O navegador bloqueou a câmera. Libere nas configurações do site. |
 | A câmera não abre ao acessar por IP | Câmera exige `localhost` ou `https`. |
 | "Não percebemos o movimento a tempo" | O giro foi pequeno ou lento. Vire o rosto uns 20° para o lado da seta, sem sair do quadro, e volte para a frente entre as direções. |
-| "Para o outro lado" | A pessoa virou para o lado oposto. Esquerda e direita são do seu ponto de vista; a seta na tela já segue o preview espelhado. |
-| A leitura automática não recomeça | Depois de uma falha, saia do quadro e volte, ou use o botão. |
+| "Para o outro lado" | A pessoa virou para o lado oposto. Esquerda e direita são do ponto de vista do morador; a seta na tela já segue o preview espelhado. |
+| A leitura automática não recomeça | Depois de uma tentativa, saia do quadro e volte, ou use o botão. |
+| "A cancela não respondeu" | ESP8266 desligado, fora da rede ou `GATE_IP` errado. Teste com `curl http://<GATE_IP>/open`. |
 | "Não foi possível conectar à API" | API fora do ar ou `NEXT_PUBLIC_API_URL` errada. |
 | Erro de CORS no navegador | `WEB_ORIGIN` da API diferente da URL do web. |
 | `port is already allocated` no Docker | Porta ocupada. Troque `WEB_PORT`, `API_PORT` ou `DB_PORT`. |
-| Senhas ou login facial quebram depois de trocar o `.env` | `VAULT_ENCRYPTION_KEY` diferente da usada para salvar os dados. |
+| Rosto não reconhecido depois de trocar o `.env` | `FACE_ENCRYPTION_KEY` diferente da usada no cadastro. |
 | Comando parece travado no fish | `$` dentro de aspas duplas é expansão de variável. Use aspas simples em regex. |

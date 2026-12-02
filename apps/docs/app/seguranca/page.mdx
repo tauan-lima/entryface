@@ -2,57 +2,49 @@ export const metadata = { title: "Segurança" };
 
 # Segurança
 
-O EntryFace é um projeto de estudo. As medidas abaixo seguem boas práticas, mas o sistema não passou por auditoria. Leia as limitações conhecidas, no fim desta página, antes de guardar senhas reais.
+O EntryFace é um projeto de estudo. As medidas abaixo seguem boas práticas, mas o sistema não passou por auditoria. Leia as limitações conhecidas, no fim desta página, antes de usar numa cancela real.
 
 ## Dados biométricos
 
-- A imagem da webcam nunca sai do navegador. Só o descriptor (128 números) é enviado.
+- A imagem da webcam nunca sai do navegador. Só o descriptor (128 números) e os 68 pontos faciais são enviados.
 - O descriptor é guardado cifrado com AES-256-GCM, porque é um dado biométrico (sensível pela LGPD).
 - O descriptor nunca aparece nas respostas da API nem nos logs.
+- Excluir um morador apaga o descriptor junto com o cadastro.
 
 ## Prova de vida
 
-Comparar só o rosto deixava uma foto da pessoa abrir o cofre. Agora o login facial exige um desafio de movimento:
+Comparar só o rosto deixaria uma foto do morador abrir a cancela. Por isso a passagem exige um desafio de movimento:
 
 - O servidor sorteia as direções (cima, baixo, esquerda, direita), sem repetir duas seguidas. Por padrão são 2, então há 12 sequências possíveis.
-- Cada desafio vale 60 segundos e para uma única tentativa. Repetir uma requisição de login capturada não funciona.
+- Cada desafio vale 60 segundos e para uma única tentativa. Repetir uma requisição de passagem capturada não funciona.
 - A API confere, pelos pontos faciais de cada leitura, que a cabeça virou para a direção pedida, na ordem certa. Uma foto girada ou inclinada não muda a geometria do rosto e falha nessa etapa (há testes para isso no `@repo/liveness` e na API).
-- O rosto precisa ser o mesmo do cadastro em todas as leituras, de frente e virado. Trocar de pessoa no meio não funciona.
-- Tentativas que falham no movimento contam para o bloqueio da conta.
+- O rosto precisa ser o mesmo em todas as leituras, de frente e virado. Trocar de pessoa no meio não funciona.
 
-## Credenciais
+## Identificação 1:N
 
-- O PIN é guardado com argon2id (`Bun.password`), nunca em texto.
-- Login com email inexistente gasta o mesmo tempo de um login real e devolve a mesma mensagem, para não revelar quais emails estão cadastrados.
-- Depois de 5 falhas seguidas (rosto ou PIN), a conta fica bloqueada por 15 minutos. Os valores são configuráveis.
-- O contador de falhas é incrementado de forma atômica no banco, o que evita burlar o limite com requisições em paralelo.
+- O rosto de frente é comparado com o de todos os moradores e vale o mais próximo, desde que a distância seja no máximo 0,5 (`FACE_MATCH_THRESHOLD`).
+- O cadastro recusa um rosto a 0,5 ou menos de outro morador, para a cancela não confundir duas pessoas.
+- Morador desativado é reconhecido, mas a cancela não é chamada.
 
-## Sessão
+## Portaria
 
+- Login com uma senha única (`ADMIN_PASSWORD`, mínimo de 8 caracteres), comparada em tempo constante.
+- Depois de 5 senhas erradas seguidas, o login fica bloqueado por 15 minutos, inclusive para a senha certa. Os valores são configuráveis.
 - JWT HS256 assinado com `JWT_SECRET` (mínimo de 32 caracteres), válido por 1 hora.
-- Tokens adulterados, expirados ou assinados com outro segredo são rejeitados (há testes para os três casos).
+- Tokens expirados, adulterados, assinados com outro segredo ou com outro `sub` são rejeitados. Os três últimos casos têm testes.
 - O web encerra a sessão ao expirar o token ou ao receber 401.
 
-## Senhas do cofre
+## Cancela
 
-- Senha e anotações são cifradas com AES-256-GCM antes de ir para o banco.
-- Cada operação usa um IV aleatório de 12 bytes. A *auth tag* de 16 bytes faz qualquer alteração no dado cifrado ser detectada.
-- A listagem nunca devolve senhas. Elas só são decifradas no detalhe de uma entrada.
-- Na tela, a senha revelada some sozinha depois de 15 segundos.
-- O gerador de senhas usa `crypto.getRandomValues`, nunca `Math.random`.
-
-## Isolamento entre usuários
-
-- Toda consulta do cofre filtra por `userId`, que vem do token.
-- Um usuário que tenta acessar a entrada ou categoria de outro recebe 404, sem saber se o recurso existe.
-- Não é possível colocar uma entrada numa categoria de outro usuário.
+- A API só chama `GET http://<GATE_IP>/open` depois de todas as verificações e com o morador ativo.
+- A chamada tem prazo (`GATE_TIMEOUT_MS`). Se a cancela não responder, o acesso não é registrado e a tela avisa.
 
 ## API
 
 - CORS liberado só para a origem do web (`WEB_ORIGIN`).
 - Headers de segurança com `secureHeaders` do Hono.
 - Limite de 64 KB por requisição.
-- Toda entrada é validada com Zod. URLs só aceitam `http` e `https`, o que bloqueia links `javascript:`.
+- Toda entrada é validada com Zod (CPF com dígitos verificadores, placa, email, telefone, descriptor e pontos faciais).
 - Erros internos devolvem uma mensagem genérica. O detalhe fica só no log do servidor.
 - Variáveis de ambiente são validadas na inicialização.
 
@@ -66,18 +58,19 @@ Comparar só o rosto deixava uma foto da pessoa abrir o cofre. Agora o login fac
 
 | Limitação | Impacto | Possível evolução |
 | --- | --- | --- |
-| Prova de vida feita a partir de dados que o navegador envia | Barra a foto na frente da câmera. Mas quem modificar o cliente e tiver o descriptor de uma pessoa pode montar pontos faciais falsos que imitam o movimento. | Prova de vida no servidor, com imagens (ex.: AWS Rekognition Face Liveness) |
+| `GET /open` do ESP8266 não exige credencial | Qualquer dispositivo na mesma rede consegue abrir a cancela | Rede isolada para a cancela, aceitar só o IP da API ou assinar a chamada (HMAC com segredo compartilhado) |
+| Prova de vida feita a partir de dados que o navegador envia | Barra a foto na frente da câmera. Mas quem modificar o cliente e tiver o descriptor de um morador pode montar pontos faciais falsos que imitam o movimento. | Prova de vida no servidor, com imagens (ex.: AWS Rekognition Face Liveness) |
+| `/access` é público e sem limite por IP | Quem alcança a API pode tentar descriptors à vontade | Rate limit por IP e deixar a API acessível só na rede do condomínio |
 | Vídeo ou deepfake ao vivo | Um vídeo gravado só passa se acertar a sequência sorteada (1 em 12 com 2 passos). Um rosto manipulado em tempo real pode seguir as setas. | Mais passos (`LIVENESS_STEPS`), piscar como desafio extra, ou prova de vida no servidor |
-| A API aceita qualquer descriptor | Quem obtiver o vetor de uma pessoa pode reproduzi-lo sem a câmera. O descriptor fica cifrado no banco, mas trafega na requisição. | Captura e verificação no servidor, ou um segundo fator |
+| Um rosto abre para um carro qualquer | A placa é só informativa; o morador pode liberar a entrada de outro veículo | Leitura de placa (LPR) combinada com o rosto |
+| Sem prova de vida no cadastro | Uma foto consegue cadastrar um rosto, mas só pela portaria, que está logada | Exigir o desafio também no cadastro |
+| Busca 1:N decifra todos os descriptors a cada passagem | Fica lento com muitos milhares de moradores | Cache em memória dos descriptors decifrados |
 | Limites de movimento calibrados com um modelo sintético | Em câmeras reais, os limites (cerca de 10° e 8°) podem precisar de ajuste | Ajustar `DEFAULT_THRESHOLDS` no `@repo/liveness` com testes reais |
-| Desafios na memória da API | Reiniciar a API invalida os pendentes; com várias instâncias, um desafio criado numa não existe na outra | Armazenamento compartilhado (ex.: Redis) |
-| Sem prova de vida no PIN e no cadastro | O PIN não é biométrico; no cadastro, uma foto cadastra um rosto, mas só na conta de quem está se cadastrando | Exigir o desafio também no cadastro |
-| PIN de 6 dígitos | Espaço pequeno; a proteção depende do bloqueio por conta | Senha mestra mais longa |
-| Criptografia no servidor | Quem tiver o banco **e** a `VAULT_ENCRYPTION_KEY` lê tudo | Modelo *zero-knowledge*, com chave derivada no navegador |
+| Desafios e bloqueio do login na memória da API | Reiniciar a API invalida os pendentes; com várias instâncias, cada uma tem os seus | Armazenamento compartilhado (ex.: Redis) |
+| Senha única da portaria | Não dá para saber qual porteiro fez cada alteração | Usuários individuais para a portaria |
 | JWT no `localStorage` | Um XSS conseguiria ler o token | Cookie `httpOnly` com proteção CSRF |
 | Sem revogação de token | Um token vazado vale até expirar (1 h) | Lista de revogação ou sessões no banco |
-| Sem rotação de chave | Trocar a `VAULT_ENCRYPTION_KEY` deixa os dados ilegíveis | Re-cifrar usando o prefixo de versão `v1:` |
-| Bloqueio só por conta | Não há limite por IP | Rate limit por IP na frente da API |
-| Webcam exige HTTPS fora do `localhost` | Acesso pela rede não funciona em HTTP | Proxy reverso com TLS |
+| Sem rotação de chave | Trocar a `FACE_ENCRYPTION_KEY` deixa os rostos ilegíveis | Re-cifrar usando o prefixo de versão `v1:` |
+| Webcam exige HTTPS fora do `localhost` | O totem da cancela precisa abrir o web em `localhost` ou `https` | Proxy reverso com TLS |
 
-> Faça backup da `VAULT_ENCRYPTION_KEY`. Sem ela, nenhuma senha ou rosto salvo pode ser recuperado.
+> Faça backup da `FACE_ENCRYPTION_KEY`. Sem ela, nenhum rosto cadastrado pode ser recuperado e todos os moradores precisam recadastrar.

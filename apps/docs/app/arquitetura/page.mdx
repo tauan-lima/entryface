@@ -3,53 +3,51 @@ export const metadata = { title: "Arquitetura" };
 # Arquitetura
 
 ```txt
-┌──────────── Navegador (apps/web) ────────────┐
-│  Webcam → face-api.js → descriptor (128 nºs) │
-│  UI Next.js + shadcn/ui                      │
-│  JWT no localStorage                         │
-└───────────────┬──────────────────────────────┘
-                │ HTTPS/JSON  (Authorization: Bearer)
-┌───────────────▼──────────── apps/api ────────┐
-│  Hono: /auth (cadastro, login face/PIN, /me) │
-│        /vault (entradas, categorias, tags)   │
-│  AES-256-GCM · argon2id · JWT · Zod          │
-│  Prisma Client + @prisma/adapter-pg          │
-└───────────────┬──────────────────────────────┘
-                │
-        ┌───────▼───────┐
-        │ PostgreSQL 17 │
-        └───────────────┘
+┌──────────── Navegador (apps/web) ─────────────┐
+│  /       tela da cancela (sem login)          │
+│  /admin  portaria (JWT no localStorage)       │
+│  Webcam → face-api → descriptor + 68 pontos   │
+└───────────────┬───────────────────────────────┘
+                │ HTTP/JSON
+┌───────────────▼──────────── apps/api ─────────┐
+│  Hono: /access (desafio e passagem)           │
+│        /admin (login) · /residents (CRUD)     │
+│  AES-256-GCM · JWT · Zod · @repo/liveness     │
+└───────┬───────────────────────┬───────────────┘
+        │                       │ GET http://GATE_IP/open
+┌───────▼───────┐       ┌───────▼────────────────┐
+│ PostgreSQL 17 │       │ ESP8266 (apps/cancela) │
+└───────────────┘       └────────────────────────┘
 ```
 
-## Fluxo de cadastro
+## Fluxo de cadastro (portaria)
 
-1. O usuário informa nome, email e um PIN de 6 dígitos (com confirmação).
-2. O navegador abre a webcam e carrega os modelos do face-api.
-3. Quando há exatamente um rosto na câmera, o botão de captura é liberado.
+1. A portaria entra em `/admin` com a `ADMIN_PASSWORD`.
+2. Em **Novo morador**, preenche nome, CPF, unidade e, se quiser, telefone, email e placa do veículo.
+3. O navegador abre a webcam. Com exatamente um rosto de frente, o botão de captura é liberado.
 4. O web coleta 5 amostras do rosto e calcula a média, que reduz o ruído de um único frame.
-5. Envia `POST /auth/register` com nome, email, PIN e o descriptor.
-6. A API valida, faz o hash do PIN com argon2id, cifra o descriptor com AES-256-GCM e cria o usuário.
-7. A resposta já traz o JWT. O usuário cai direto no cofre.
+5. Envia `POST /residents` com os dados e o descriptor.
+6. A API valida, recusa CPF repetido ou rosto que já pertence a outro morador, cifra o descriptor com AES-256-GCM e cria o cadastro.
 
-## Fluxo de login
+## Fluxo na cancela
 
-1. O usuário informa o email (o último usado é sugerido).
-2. O web abre a câmera. Quando há exatamente um rosto, de frente, por duas leituras seguidas, a leitura começa sozinha.
-3. O web coleta 3 amostras de frente: descriptor médio e os 68 pontos faciais médios. Essa é a pose de referência.
-4. O web pede um desafio com `POST /auth/login/challenge`. A API sorteia as direções (2, por padrão) e guarda o desafio por 60 segundos, para uso único.
-5. Para cada direção, a tela mostra uma seta. Quando a pessoa vira o rosto para o lado certo por dois frames seguidos, o web faz uma leitura nessa pose. Entre uma direção e outra, a pessoa volta a olhar para a frente.
-6. O web envia `POST /auth/login/face` com o email, o `challengeId`, a leitura de frente e uma leitura por direção.
-7. A API:
+1. A tela `/` fica com a câmera aberta. Quando há exatamente um rosto, de frente, por duas leituras seguidas, a leitura começa sozinha.
+2. O web coleta 3 amostras de frente: descriptor médio e os 68 pontos faciais médios. Essa é a pose de referência.
+3. O web pede um desafio com `POST /access/challenge`. A API sorteia as direções (2, por padrão) e guarda o desafio por 60 segundos, para uso único.
+4. Para cada direção, a tela mostra uma seta. Quando a pessoa vira o rosto para o lado certo por dois frames seguidos, o web faz uma leitura nessa pose. Entre uma direção e outra, a pessoa volta a olhar para a frente.
+5. O web envia `POST /access/face` com o `challengeId`, a leitura de frente e uma leitura por direção.
+6. A API:
    - consome o desafio (expirado, inexistente ou já usado é recusado);
    - confere, pelos pontos faciais, que cada leitura mostra a cabeça virada para a direção sorteada, na ordem certa;
-   - compara o rosto de frente com o cadastro (`FACE_MATCH_THRESHOLD`, 0,5) e cada rosto virado com um limite mais folgado (`LIVENESS_FACE_THRESHOLD`, 0,6), para garantir que é a mesma pessoa do começo ao fim.
-8. Alternativa: `POST /auth/login/pin`, com o email e o PIN.
-9. Cada falha (rosto, movimento ou PIN) incrementa um contador na conta. Na 5ª falha a conta fica bloqueada por 15 minutos. Um login com sucesso zera o contador.
-10. O JWT (1 hora) fica no `localStorage`. A sessão termina sozinha ao expirar ou quando a API responde 401.
+   - procura o morador com o rosto mais próximo entre todos os cadastrados (`FACE_MATCH_THRESHOLD`, 0,5);
+   - confere que cada rosto virado é da mesma pessoa (`LIVENESS_FACE_THRESHOLD`, 0,6);
+   - se o morador estiver ativo, chama `GET http://<GATE_IP>/open`.
+7. A tela mostra o nome e a unidade do morador e o resultado: entrada liberada ou acesso bloqueado. Se a cancela não responder, avisa para procurar a portaria.
+8. Quando a cancela confirma a abertura, a API grava o horário em `lastAccessAt`.
 
-A comparação do rosto é **1:1**: o email diz quem é a pessoa e o rosto confirma. Isso é mais preciso do que procurar o rosto entre todos os usuários (1:N).
+A comparação do rosto é **1:N**: ninguém digita nada na cancela, então o rosto é comparado com o de todos os moradores. Por isso o cadastro recusa um rosto a menos de 0,5 de outro morador.
 
-Depois de uma tentativa com falha, a leitura automática só volta quando o rosto sai e entra de novo no quadro (ou com o botão). Isso evita gastar as tentativas do bloqueio em sequência.
+Depois de uma tentativa, a leitura automática só volta quando o rosto sai e entra de novo no quadro (ou com o botão). Isso evita repetir a mesma tentativa em sequência.
 
 ## Prova de vida (`packages/liveness`)
 
@@ -59,23 +57,27 @@ O pacote `@repo/liveness` é usado pelo web, para acompanhar o movimento ao vivo
 - Numa cabeça real, a ponta do nariz fica à frente do plano dos olhos. Quando a pessoa vira o rosto, essas medidas mudam.
 - Numa foto, todos os pontos estão no mesmo plano. Girar, inclinar, aproximar ou entortar a foto não muda essas medidas, então o movimento nunca é detectado.
 - A medida não depende da posição do rosto na imagem, do tamanho nem da inclinação lateral da cabeça.
-- O movimento conta a partir de uns 18° para os lados e 11° para cima ou para baixo, sempre comparado com a pose de referência da própria pessoa. O eixo com maior movimento decide a direção.
+- O movimento conta a partir de uns 10° para os lados e 8° para cima ou para baixo, sempre comparado com a pose de referência da própria pessoa.
 - As direções são sorteadas com `crypto.randomInt`, sem repetir duas seguidas.
 
 O pacote também exporta `@repo/liveness/testing`, que gera pontos faciais a partir de um modelo 3D simples de rosto. Os testes usam esse modelo para simular uma pessoa virando a cabeça e uma foto sendo girada.
 
 ## Modelo de dados
 
-| Tabela | Campos principais | Observações |
-| --- | --- | --- |
-| `users` | `email` (único), `name`, `face_descriptor`, `pin_hash`, `failed_login_attempts`, `locked_until` | Descriptor cifrado; PIN em argon2id |
-| `categories` | `name`, `user_id` | Nome único por usuário |
-| `vault_entries` | `title`, `username`, `url`, `password`, `notes`, `tags[]`, `user_id`, `category_id` | `password` e `notes` cifrados |
+Uma tabela só, `residents`:
 
-- Excluir um usuário apaga em cascata as categorias e entradas dele.
-- Excluir uma categoria não apaga as entradas: elas ficam sem categoria (`ON DELETE SET NULL`).
-- Título, usuário, URL e tags ficam em texto para permitir a busca no banco.
-- Dados cifrados usam o formato `v1:<iv>:<authTag>:<ciphertext>` (base64). O prefixo de versão permite trocar algoritmo ou chave no futuro.
+| Campo | Tipo | Observações |
+| --- | --- | --- |
+| `id` | texto (cuid) | |
+| `name` | texto | Indexado para a busca |
+| `cpf` | texto, único | Só os 11 dígitos |
+| `email`, `phone` | texto, opcional | |
+| `unit` | texto | Ex.: "Bloco B, apto 302" |
+| `vehicle_plate` | texto, opcional | Sem hífen e em maiúsculas (`ABC1D23`). Só informativo: a cancela não lê placas |
+| `active` | booleano | Morador inativo não abre a cancela |
+| `face_descriptor` | texto | Descriptor cifrado no formato `v1:<iv>:<authTag>:<ciphertext>` (base64) |
+| `last_access_at` | timestamp, opcional | Última abertura da cancela para o morador |
+| `created_at`, `updated_at` | timestamp | |
 
 O schema fica em `apps/api/prisma/schema.prisma` e as migrations em `apps/api/prisma/migrations`.
 
@@ -87,29 +89,24 @@ O schema fica em `apps/api/prisma/schema.prisma` e as migrations em `apps/api/pr
 | `app.ts` | `createApp()`: middlewares globais, rotas, 404 e tratamento de erros |
 | `env.ts` | Leitura e validação das variáveis de ambiente |
 | `db.ts` | Prisma Client singleton com o adapter `pg` |
-| `routes/` | `health`, `auth` e `vault`: só HTTP (validação, status, formato da resposta) |
-| `services/` | Regras de negócio: `users`, `auth`, `liveness` (desafios) e `vault` |
+| `routes/` | `health`, `access`, `admin` e `residents`: só HTTP (validação, status, formato da resposta) |
+| `services/` | Regras de negócio: `access` (passagem), `gate` (chamada ao ESP8266), `liveness` (desafios), `residents` e `admin-auth` |
 | `schemas/` | Schemas Zod de entrada |
 | `lib/` | `crypto` (AES), `face` (descriptor e distância), `jwt`, `validation` |
-| `middleware/auth.ts` | `authGuard`: valida o JWT e injeta o `userId` |
+| `middleware/auth.ts` | `adminGuard`: exige o JWT da portaria |
 | `generated/prisma` | Prisma Client gerado (fora do git) |
 
 Middlewares globais: `logger` (fora dos testes), `secureHeaders`, CORS restrito a `WEB_ORIGIN` e limite de 64 KB por requisição.
 
-## Organização do web (`apps/web`)
+## Cancela (`apps/cancela`)
 
-| Pasta | Conteúdo |
-| --- | --- |
-| `app/` | Rotas: `/`, `/register`, `/login` e `/vault` |
-| `components/ui/` | Componentes do shadcn/ui |
-| `components/face/` | `FaceCamera`: webcam, detecção ao vivo, leitura automática e desafio de movimento |
-| `components/auth/` | Layout das telas de autenticação, PIN mascarado, guardas de rota |
-| `components/vault/` | Lista, card, formulário, gerador de senhas, categorias e tags |
-| `lib/` | Cliente da API, sessão, motor facial, gerador de senhas e hooks |
-| `scripts/` | Cópia dos modelos do face-api para `public/models` |
-| `tests/` | Testes com `bun test`, happy-dom e Testing Library |
+O sketch `cancela.ino` roda num ESP8266 na rede local:
 
-Detalhes em [Frontend](/frontend).
+- `GET /open` levanta a cancela por 10 segundos (`GATE_OPEN_MS`) e responde `200 OK` na hora. O fechamento é agendado no `loop()`, sem bloquear o servidor.
+- Dois LEDs (`D2` fechada, `D5` aberta) mostram o estado. Para uma cancela real, troque o LED de abertura pelo relé do motor.
+- `GET /` responde que a cancela está online.
+
+A API espera uma resposta 2xx em até `GATE_TIMEOUT_MS` (padrão 3000 ms). Sem resposta ou com erro, a tela avisa que a cancela não respondeu e o acesso não é registrado.
 
 ## Turborepo
 

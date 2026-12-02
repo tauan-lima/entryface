@@ -2,22 +2,18 @@ export const metadata = { title: "Visão geral" };
 
 # EntryFace
 
-Cofre de senhas em que o usuário entra no cofre usando o rosto, pela webcam do computador. Se a câmera falhar ou o rosto não for reconhecido, ele entra com um PIN de 6 dígitos. Cada usuário vê apenas as próprias senhas.
+Cancela do estacionamento de um condomínio com liberação por reconhecimento facial. O morador para o carro na entrada, olha para a câmera e segue as setas da prova de vida. Se for um morador cadastrado e ativo, a API manda a cancela (um ESP8266) abrir.
 
 ## Funcionalidades
 
-- Cadastro com nome, email, PIN de reserva e captura do rosto pela webcam.
-- Login por reconhecimento facial, com PIN como alternativa.
-- Prova de vida no login: depois de ler o rosto, a câmera pede para a pessoa olhar para direções sorteadas (cima, baixo, esquerda ou direita). Uma foto não consegue cumprir o desafio.
-- Leitura automática: a câmera começa sozinha quando há um rosto de frente.
-- Bloqueio temporário da conta após tentativas falhas.
-- Cofre com título, usuário, senha, site, anotações, categoria e tags.
-- Busca por título, usuário ou site, e filtros por categoria e tag.
-- Gerador de senhas fortes, com medidor de força.
-- Copiar usuário ou senha e mostrar a senha por alguns segundos.
+- Tela da cancela (`/`): leitura automática do rosto, prova de vida com direções sorteadas pelo servidor e resultado na tela (entrada liberada ou acesso bloqueado), com o nome e a unidade do morador.
+- Área da portaria (`/admin`): login com senha única, cadastro de moradores com nome, CPF, unidade, placa do veículo (opcional) e captura do rosto.
+- Busca de moradores por nome, unidade, placa ou CPF.
+- Desativar um morador (por exemplo, quando ele se muda) bloqueia a cancela para ele sem apagar o cadastro.
+- Registro do último acesso de cada morador.
 - Tema claro e escuro.
 
-O reconhecimento facial roda inteiro no navegador. A imagem da câmera nunca é enviada: só um vetor de 128 números que descreve o rosto (o *descriptor*), e ele é guardado cifrado.
+O reconhecimento facial roda inteiro no navegador. A imagem da câmera nunca é enviada: só um vetor de 128 números que descreve o rosto (o *descriptor*) e os 68 pontos faciais. O descriptor é guardado cifrado.
 
 ## Stack
 
@@ -28,10 +24,10 @@ O reconhecimento facial roda inteiro no navegador. A imagem da câmera nunca é 
 | Banco e ORM | PostgreSQL 17 + Prisma 7 (driver adapter `@prisma/adapter-pg`) |
 | Reconhecimento facial | `@vladmandic/face-api` (fork mantido do face-api.js, com TensorFlow.js) |
 | Validação | Zod 4 + `@hono/zod-validator` |
-| Hash do PIN | argon2id via `Bun.password` |
-| Sessão | JWT HS256 (`hono/jwt`) |
+| Sessão da portaria | JWT HS256 (`hono/jwt`) |
 | Criptografia em repouso | AES-256-GCM (`node:crypto`) |
 | Frontend (`apps/web`) | Next.js 16 + React 19 + Tailwind CSS 4 + shadcn/ui |
+| Cancela (`apps/cancela`) | Sketch Arduino para ESP8266 (servidor HTTP com `GET /open`) |
 | Documentação (`apps/docs`) | Next.js 16 + MDX |
 | Testes | `bun test` (API com banco real; web com happy-dom e Testing Library) |
 
@@ -41,7 +37,8 @@ O reconhecimento facial roda inteiro no navegador. A imagem da câmera nunca é 
 entryface/
 ├── apps/
 │   ├── api/        # API Hono + Prisma (porta 3001)
-│   ├── web/        # Frontend Next.js (porta 3000)
+│   ├── web/        # Tela da cancela e área da portaria (porta 3000)
+│   ├── cancela/    # Firmware do ESP8266 que levanta a cancela
 │   └── docs/       # Esta documentação (porta 3002)
 ├── packages/
 │   ├── eslint-config/
@@ -56,7 +53,7 @@ entryface/
 ## Por onde começar
 
 - [Primeiros passos](/primeiros-passos): como subir tudo com Docker ou rodar em modo de desenvolvimento.
-- [Arquitetura](/arquitetura): fluxos de cadastro e login, modelo de dados e organização do código.
+- [Arquitetura](/arquitetura): fluxos de cadastro e passagem na cancela, modelo de dados e organização do código.
 - [Referência da API](/referencia-api): todas as rotas, payloads e respostas.
 - [Frontend](/frontend): telas, componentes, sessão e testes do `apps/web`.
 - [Segurança](/seguranca): o que está protegido e as limitações conhecidas.
