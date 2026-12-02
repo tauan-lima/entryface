@@ -33,32 +33,37 @@ const phoneSchema = z
   .trim()
   .regex(/^[\d\s()+-]{8,20}$/, "Telefone inválido");
 
-const memberFields = {
+/** Placa no padrão antigo (ABC1234) ou Mercosul (ABC1D23). Guardada sem hífen e em maiúsculas. */
+const vehiclePlateSchema = z
+  .string()
+  .transform((value) => value.replace(/[\s-]/g, "").toUpperCase())
+  .refine((value) => /^[A-Z]{3}\d[A-Z0-9]\d{2}$/.test(value), "Placa inválida");
+
+const residentFields = {
   name: z.string().trim().min(2, "Informe o nome").max(80),
   cpf: cpfSchema,
   email: optional(emailSchema),
   phone: optional(phoneSchema),
-  plan: z.string().trim().min(1, "Informe o plano").max(40),
-  /** "AAAA-MM-DD". Último dia em que o plano vale; null = não vence. */
-  planExpiresAt: optional(z.iso.date("Data inválida")),
+  unit: z.string().trim().min(1, "Informe a unidade").max(40),
+  vehiclePlate: optional(vehiclePlateSchema),
   active: z.boolean(),
 };
 
-export const createMemberSchema = z.object({
-  ...memberFields,
-  active: memberFields.active.default(true),
+export const createResidentSchema = z.object({
+  ...residentFields,
+  active: residentFields.active.default(true),
   faceDescriptor: faceDescriptorSchema,
 });
 
 /** Na edição todos os campos são opcionais; o rosto só é trocado se vier um novo descriptor. */
-export const updateMemberSchema = z
-  .object({ ...memberFields, faceDescriptor: faceDescriptorSchema })
+export const updateResidentSchema = z
+  .object({ ...residentFields, faceDescriptor: faceDescriptorSchema })
   .partial();
 
-export type CreateMemberInput = z.infer<typeof createMemberSchema>;
-export type UpdateMemberInput = z.infer<typeof updateMemberSchema>;
+export type CreateResidentInput = z.infer<typeof createResidentSchema>;
+export type UpdateResidentInput = z.infer<typeof updateResidentSchema>;
 
-export const listMembersQuerySchema = z.object({
+export const listResidentsQuerySchema = z.object({
   search: z.string().trim().max(80).optional(),
 });
 

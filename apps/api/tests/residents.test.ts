@@ -2,15 +2,15 @@ import { afterAll, beforeEach, describe, expect, it } from "bun:test";
 import { sign } from "hono/jwt";
 import { prisma } from "../src/db";
 import { openDescriptor } from "../src/lib/face";
-import { isValidCpf } from "../src/schemas/members";
+import { isValidCpf } from "../src/schemas/residents";
 import { resetAdminLockout } from "../src/services/admin-auth";
 import {
   ADMIN_PASSWORD,
   adminToken,
   app,
   CPFS,
-  createMember,
-  defaultMember,
+  createResident,
+  defaultResident,
   makeDescriptor,
   postJson,
   readJson,
@@ -48,7 +48,7 @@ describe("POST /admin/login", () => {
   });
 });
 
-describe("/members", () => {
+describe("/residents", () => {
   beforeEach(async () => {
     resetAdminLockout();
     await resetDatabase();
@@ -56,20 +56,20 @@ describe("/members", () => {
   afterAll(resetDatabase);
 
   describe("proteção", () => {
-    it("exige o login administrativo", async () => {
-      expect((await app.request("/members")).status).toBe(401);
+    it("exige o login da portaria", async () => {
+      expect((await app.request("/residents")).status).toBe(401);
     });
 
     it("rejeita token adulterado ou assinado com outro segredo", async () => {
       const token = await adminToken();
-      expect((await sendJson("GET", "/members", undefined, `${token}x`)).status).toBe(401);
+      expect((await sendJson("GET", "/residents", undefined, `${token}x`)).status).toBe(401);
 
       const forged = await sign(
         { sub: "admin", exp: Math.floor(Date.now() / 1000) + 60 },
         "outro-segredo-com-pelo-menos-32-caracteres",
         "HS256",
       );
-      expect((await sendJson("GET", "/members", undefined, forged)).status).toBe(401);
+      expect((await sendJson("GET", "/residents", undefined, forged)).status).toBe(401);
     });
 
     it("rejeita token válido que não é de administrador", async () => {
@@ -78,57 +78,62 @@ describe("/members", () => {
         process.env.JWT_SECRET!,
         "HS256",
       );
-      expect((await sendJson("GET", "/members", undefined, other)).status).toBe(401);
+      expect((await sendJson("GET", "/residents", undefined, other)).status).toBe(401);
     });
   });
 
   describe("cadastro", () => {
-    it("cria o aluno, normaliza CPF e email e não devolve o descriptor", async () => {
-      const member = await createMember({ email: "  Maria@Example.COM " });
-      expect(member).toMatchObject({
+    it("cria o morador, normaliza CPF, email e placa e não devolve o descriptor", async () => {
+      const resident = await createResident({ email: "  Maria@Example.COM " });
+      expect(resident).toMatchObject({
         name: "Maria Silva",
         cpf: CPFS[0],
         email: "maria@example.com",
-        plan: "Mensal",
-        planExpiresAt: "2099-12-31",
+        unit: "Bloco B, apto 302",
+        vehiclePlate: "ABC1D23",
         active: true,
         status: "granted",
         lastAccessAt: null,
       });
-      expect(member.faceDescriptor).toBeUndefined();
+      expect(resident.faceDescriptor).toBeUndefined();
+    });
+
+    it("aceita placa no padrão antigo", async () => {
+      const resident = await createResident({ vehiclePlate: "abc 1234" });
+      expect(resident.vehiclePlate).toBe("ABC1234");
     });
 
     it("guarda o descriptor cifrado", async () => {
-      await createMember();
-      const row = await prisma.member.findUniqueOrThrow({ where: { cpf: CPFS[0] } });
+      await createResident();
+      const row = await prisma.resident.findUniqueOrThrow({ where: { cpf: CPFS[0] } });
       expect(row.faceDescriptor.startsWith("v1:")).toBe(true);
-      expect(openDescriptor(row.faceDescriptor)).toEqual(defaultMember.faceDescriptor);
+      expect(openDescriptor(row.faceDescriptor)).toEqual(defaultResident.faceDescriptor);
     });
 
     it("campos opcionais em branco viram null", async () => {
-      const member = await createMember({ email: "", phone: " ", planExpiresAt: "" });
-      expect(member).toMatchObject({ email: null, phone: null, planExpiresAt: null });
+      const resident = await createResident({ email: "", phone: " ", vehiclePlate: "" });
+      expect(resident).toMatchObject({ email: null, phone: null, vehiclePlate: null });
     });
 
     it("retorna 409 para CPF repetido", async () => {
-      await createMember();
+      await createResident();
       const res = await postJson(
-        "/members",
-        { ...defaultMember, faceDescriptor: makeDescriptor(2) },
+        "/residents",
+        { ...defaultResident, faceDescriptor: makeDescriptor(2) },
         await adminToken(),
       );
       expect(res.status).toBe(409);
-      expect((await readJson(res)).error).toBe("Já existe um aluno com este CPF");
+      expect((await readJson(res)).error).toBe("Já existe um morador com este CPF");
     });
 
-    it("retorna 409 para um rosto que já pertence a outro aluno", async () => {
-      await createMember();
+    it("retorna 409 para um rosto que já pertence a outro morador", async () => {
+      await createResident();
       const res = await postJson(
-        "/members",
+        "/residents",
         {
-          ...defaultMember,
+          ...defaultResident,
           cpf: CPFS[1],
-          faceDescriptor: shiftDescriptor(defaultMember.faceDescriptor, 0.01),
+          faceDescriptor: shiftDescriptor(defaultResident.faceDescriptor, 0.01),
         },
         await adminToken(),
       );
@@ -141,12 +146,12 @@ describe("/members", () => {
       ["CPF com dígitos iguais", { cpf: "111.111.111-11" }, "cpf"],
       ["email inválido", { email: "nao-e-email" }, "email"],
       ["telefone inválido", { phone: "abc" }, "phone"],
-      ["data inválida", { planExpiresAt: "31/12/2026" }, "planExpiresAt"],
-      ["plano vazio", { plan: " " }, "plan"],
+      ["placa inválida", { vehiclePlate: "AB12345" }, "vehiclePlate"],
+      ["unidade vazia", { unit: " " }, "unit"],
       ["nome vazio", { name: " " }, "name"],
       ["descriptor curto", { faceDescriptor: [0.1, 0.2] }, "faceDescriptor"],
     ])("retorna 400 para %s", async (_label, override, field) => {
-      const res = await postJson("/members", { ...defaultMember, ...override }, await adminToken());
+      const res = await postJson("/residents", { ...defaultResident, ...override }, await adminToken());
       expect(res.status).toBe(400);
       const body = await readJson(res);
       expect(body.details.map((d: { path: string }) => d.path)).toContain(field);
@@ -154,48 +159,59 @@ describe("/members", () => {
   });
 
   describe("listagem, edição e exclusão", () => {
-    it("lista em ordem alfabética e busca por nome ou CPF", async () => {
-      await createMember();
-      await createMember({ name: "Ana Souza", cpf: CPFS[1], faceDescriptor: makeDescriptor(2) });
+    it("lista em ordem alfabética e busca por nome, CPF, unidade ou placa", async () => {
+      await createResident();
+      await createResident({
+        name: "Ana Souza",
+        cpf: CPFS[1],
+        unit: "Bloco A, apto 101",
+        vehiclePlate: "XYZ9876",
+        faceDescriptor: makeDescriptor(2),
+      });
       const token = await adminToken();
+      const search = async (query: string) =>
+        (await readJson(await sendJson("GET", `/residents?search=${encodeURIComponent(query)}`, undefined, token)))
+          .residents.map((r: { name: string }) => r.name);
 
-      const all = await readJson(await sendJson("GET", "/members", undefined, token));
-      expect(all.members.map((m: { name: string }) => m.name)).toEqual(["Ana Souza", "Maria Silva"]);
+      const all = await readJson(await sendJson("GET", "/residents", undefined, token));
+      expect(all.residents.map((r: { name: string }) => r.name)).toEqual(["Ana Souza", "Maria Silva"]);
 
-      const byName = await readJson(await sendJson("GET", "/members?search=mar", undefined, token));
-      expect(byName.members).toHaveLength(1);
-
-      const byCpf = await readJson(await sendJson("GET", "/members?search=111.444", undefined, token));
-      expect(byCpf.members[0].name).toBe("Ana Souza");
+      expect(await search("mar")).toEqual(["Maria Silva"]);
+      expect(await search("111.444")).toEqual(["Ana Souza"]);
+      expect(await search("bloco a")).toEqual(["Ana Souza"]);
+      expect(await search("abc-1d")).toEqual(["Maria Silva"]);
     });
 
     it("edita os dados sem trocar o rosto", async () => {
-      const { id } = await createMember();
+      const { id } = await createResident();
       const res = await sendJson(
         "PUT",
-        `/members/${id}`,
-        { plan: "Anual", planExpiresAt: "2020-01-01", active: true },
+        `/residents/${id}`,
+        { unit: "Bloco C, apto 12", active: false },
         await adminToken(),
       );
       expect(res.status).toBe(200);
-      expect((await readJson(res)).member).toMatchObject({ plan: "Anual", status: "expired" });
+      expect((await readJson(res)).resident).toMatchObject({
+        unit: "Bloco C, apto 12",
+        status: "inactive",
+      });
 
-      const row = await prisma.member.findUniqueOrThrow({ where: { id } });
-      expect(openDescriptor(row.faceDescriptor)).toEqual(defaultMember.faceDescriptor);
+      const row = await prisma.resident.findUniqueOrThrow({ where: { id } });
+      expect(openDescriptor(row.faceDescriptor)).toEqual(defaultResident.faceDescriptor);
     });
 
     it("troca o rosto quando vem um novo descriptor", async () => {
-      const { id } = await createMember();
-      await sendJson("PUT", `/members/${id}`, { faceDescriptor: makeDescriptor(5) }, await adminToken());
-      const row = await prisma.member.findUniqueOrThrow({ where: { id } });
+      const { id } = await createResident();
+      await sendJson("PUT", `/residents/${id}`, { faceDescriptor: makeDescriptor(5) }, await adminToken());
+      const row = await prisma.resident.findUniqueOrThrow({ where: { id } });
       expect(openDescriptor(row.faceDescriptor)).toEqual(makeDescriptor(5));
     });
 
-    it("exclui o aluno", async () => {
-      const { id } = await createMember();
+    it("exclui o morador", async () => {
+      const { id } = await createResident();
       const token = await adminToken();
-      expect((await sendJson("DELETE", `/members/${id}`, undefined, token)).status).toBe(204);
-      expect((await sendJson("GET", `/members/${id}`, undefined, token)).status).toBe(404);
+      expect((await sendJson("DELETE", `/residents/${id}`, undefined, token)).status).toBe(204);
+      expect((await sendJson("GET", `/residents/${id}`, undefined, token)).status).toBe(404);
     });
   });
 });

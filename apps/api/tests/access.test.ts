@@ -1,13 +1,14 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, setSystemTime } from "bun:test";
 import { HEAD_POSES } from "@repo/liveness/testing";
 import { prisma } from "../src/db";
+import { env } from "../src/env";
 import {
   buildFaceAccess,
   CPFS,
-  createMember,
-  defaultMember,
+  createResident,
+  defaultResident,
   makeDescriptor,
-  mockTurnstile,
+  mockGate,
   passWithFace,
   postJson,
   readJson,
@@ -16,15 +17,15 @@ import {
   shiftDescriptor,
 } from "./helpers";
 
-let turnstile: ReturnType<typeof mockTurnstile>;
+let gate: ReturnType<typeof mockGate>;
 
-describe("catraca", () => {
+describe("cancela", () => {
   beforeEach(async () => {
     await resetDatabase();
-    await createMember();
-    turnstile = mockTurnstile();
+    await createResident();
+    gate = mockGate();
   });
-  afterEach(() => turnstile.mockRestore());
+  afterEach(() => gate.mockRestore());
   afterAll(resetDatabase);
 
   describe("POST /access/challenge", () => {
@@ -41,92 +42,110 @@ describe("catraca", () => {
   });
 
   describe("POST /access/face", () => {
-    it("identifica o aluno só pelo rosto, abre a catraca e mostra nome e plano", async () => {
-      const res = await passWithFace({ descriptor: shiftDescriptor(defaultMember.faceDescriptor, 0.02) });
+    it("identifica o morador só pelo rosto, abre a cancela e mostra nome e unidade", async () => {
+      const res = await passWithFace({ descriptor: shiftDescriptor(defaultResident.faceDescriptor, 0.02) });
       expect(res.status).toBe(200);
       expect(await readJson(res)).toEqual({
         granted: true,
         status: "granted",
-        turnstileOpened: true,
-        member: { name: "Maria Silva", plan: "Mensal", planExpiresAt: "2099-12-31" },
+        gateOpened: true,
+        resident: { name: "Maria Silva", unit: "Bloco B, apto 302", vehiclePlate: "ABC1D23" },
       });
 
-      expect(turnstile).toHaveBeenCalledTimes(1);
-      const [url, init] = turnstile.mock.calls[0]!;
+      expect(gate).toHaveBeenCalledTimes(1);
+      const [url, init] = gate.mock.calls[0]!;
       expect(String(url)).toBe("http://127.0.0.1:9/open");
       expect(init?.method).toBe("GET");
 
-      const member = await prisma.member.findUniqueOrThrow({ where: { cpf: CPFS[0] } });
-      expect(member.lastAccessAt).toBeInstanceOf(Date);
+      const resident = await prisma.resident.findUniqueOrThrow({ where: { cpf: CPFS[0] } });
+      expect(resident.lastAccessAt).toBeInstanceOf(Date);
     });
 
-    it("escolhe o aluno certo entre vários cadastrados", async () => {
-      await createMember({ name: "João", cpf: CPFS[1], plan: "Anual", faceDescriptor: makeDescriptor(2) });
-      const res = await passWithFace({ descriptor: makeDescriptor(2) });
-      const body = await readJson(res);
-      expect(body.member).toMatchObject({ name: "João", plan: "Anual" });
-    });
-
-    it("plano vencido: mostra o aluno, mas não abre a catraca", async () => {
-      await prisma.member.update({
-        where: { cpf: CPFS[0] },
-        data: { planExpiresAt: new Date("2020-01-31T00:00:00.000Z") },
-      });
-      const body = await readJson(await passWithFace());
-      expect(body).toMatchObject({ granted: false, status: "expired", turnstileOpened: false });
-      expect(body.member.name).toBe("Maria Silva");
-      expect(turnstile).not.toHaveBeenCalled();
-    });
-
-    it("o plano vale até o fim do dia do vencimento (no fuso da academia)", async () => {
-      // 23h de 31/12 em São Paulo = 02h de 01/01 em UTC.
-      setSystemTime(new Date("2027-01-01T02:00:00.000Z"));
+    it("espera GATE_OPEN_DELAY_MS depois da prova de vida antes de chamar /open", async () => {
+      const original = env.GATE_OPEN_DELAY_MS;
+      env.GATE_OPEN_DELAY_MS = 1500;
       try {
-        await prisma.member.update({
-          where: { cpf: CPFS[0] },
-          data: { planExpiresAt: new Date("2026-12-31T00:00:00.000Z") },
-        });
-        expect((await readJson(await passWithFace())).status).toBe("granted");
+        const started = Date.now();
+        let calledAfterMs = -1;
+        gate.mockImplementation((async () => {
+          calledAfterMs = Date.now() - started;
+          return new Response("ok");
+        }) as unknown as typeof fetch);
+
+        const body = await readJson(await passWithFace());
+        expect(body.gateOpened).toBe(true);
+        expect(calledAfterMs).toBeGreaterThanOrEqual(1450);
       } finally {
-        setSystemTime();
+        env.GATE_OPEN_DELAY_MS = original;
       }
     });
 
-    it("aluno desativado: não abre a catraca", async () => {
-      await prisma.member.update({ where: { cpf: CPFS[0] }, data: { active: false } });
-      const body = await readJson(await passWithFace());
-      expect(body).toMatchObject({ granted: false, status: "inactive", turnstileOpened: false });
-      expect(turnstile).not.toHaveBeenCalled();
+    it("não espera nem chama a cancela quando o morador está inativo", async () => {
+      const original = env.GATE_OPEN_DELAY_MS;
+      env.GATE_OPEN_DELAY_MS = 1500;
+      try {
+        await prisma.resident.update({ where: { cpf: CPFS[0] }, data: { active: false } });
+        const started = Date.now();
+        await passWithFace();
+        expect(Date.now() - started).toBeLessThan(1000);
+        expect(gate).not.toHaveBeenCalled();
+      } finally {
+        env.GATE_OPEN_DELAY_MS = original;
+      }
     });
 
-    it("catraca fora do ar: libera o aluno, mas avisa que ela não abriu", async () => {
-      turnstile.mockImplementation((async () => {
+    it("escolhe o morador certo entre vários cadastrados", async () => {
+      await createResident({
+        name: "João",
+        cpf: CPFS[1],
+        unit: "Bloco A, apto 101",
+        faceDescriptor: makeDescriptor(2),
+      });
+      const res = await passWithFace({ descriptor: makeDescriptor(2) });
+      const body = await readJson(res);
+      expect(body.resident).toEqual({
+        name: "João",
+        unit: "Bloco A, apto 101",
+        vehiclePlate: "ABC1D23",
+      });
+    });
+
+    it("morador desativado: não abre a cancela", async () => {
+      await prisma.resident.update({ where: { cpf: CPFS[0] }, data: { active: false } });
+      const body = await readJson(await passWithFace());
+      expect(body).toMatchObject({ granted: false, status: "inactive", gateOpened: false });
+      expect(body.resident.name).toBe("Maria Silva");
+      expect(gate).not.toHaveBeenCalled();
+    });
+
+    it("cancela fora do ar: libera o morador, mas avisa que ela não abriu", async () => {
+      gate.mockImplementation((async () => {
         throw new TypeError("fetch failed");
       }) as unknown as typeof fetch);
       const body = await readJson(await passWithFace());
-      expect(body).toMatchObject({ granted: true, turnstileOpened: false });
+      expect(body).toMatchObject({ granted: true, gateOpened: false });
 
-      const member = await prisma.member.findUniqueOrThrow({ where: { cpf: CPFS[0] } });
-      expect(member.lastAccessAt).toBeNull();
+      const resident = await prisma.resident.findUniqueOrThrow({ where: { cpf: CPFS[0] } });
+      expect(resident.lastAccessAt).toBeNull();
     });
 
-    it("catraca responde com erro HTTP: avisa que ela não abriu", async () => {
-      turnstile.mockImplementation((async () => new Response("x", { status: 500 })) as unknown as typeof fetch);
-      expect((await readJson(await passWithFace())).turnstileOpened).toBe(false);
+    it("cancela responde com erro HTTP: avisa que ela não abriu", async () => {
+      gate.mockImplementation((async () => new Response("x", { status: 500 })) as unknown as typeof fetch);
+      expect((await readJson(await passWithFace())).gateOpened).toBe(false);
     });
 
     it("rejeita um rosto que não está cadastrado", async () => {
       const res = await passWithFace({ descriptor: makeDescriptor(99) });
       expect(res.status).toBe(401);
       expect(await readJson(res)).toEqual({ error: "Rosto não reconhecido" });
-      expect(turnstile).not.toHaveBeenCalled();
+      expect(gate).not.toHaveBeenCalled();
     });
 
     it("rejeita uma FOTO, mesmo girada e inclinada para cada direção", async () => {
       const res = await passWithFace({ flat: true });
       expect(res.status).toBe(401);
       expect((await readJson(res)).error).toContain("pessoa real");
-      expect(turnstile).not.toHaveBeenCalled();
+      expect(gate).not.toHaveBeenCalled();
     });
 
     it("rejeita quem não se mexe", async () => {
@@ -152,7 +171,7 @@ describe("catraca", () => {
       const replay = await postJson("/access/face", body);
       expect(replay.status).toBe(401);
       expect((await readJson(replay)).error).toContain("tempo para a verificação acabou");
-      expect(turnstile).toHaveBeenCalledTimes(1);
+      expect(gate).toHaveBeenCalledTimes(1);
     });
 
     it("rejeita desafio vencido", async () => {
@@ -167,7 +186,7 @@ describe("catraca", () => {
     });
 
     it("rejeita troca de pessoa no meio do desafio", async () => {
-      await createMember({ name: "João", cpf: CPFS[1], faceDescriptor: makeDescriptor(2) });
+      await createResident({ name: "João", cpf: CPFS[1], faceDescriptor: makeDescriptor(2) });
       const body = buildFaceAccess(await requestChallenge());
       body.steps[0]!.descriptor = makeDescriptor(2);
       const res = await postJson("/access/face", body);

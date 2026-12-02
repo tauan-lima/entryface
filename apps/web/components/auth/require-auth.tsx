@@ -7,7 +7,7 @@ import { useSession } from "@/lib/session";
 
 /**
  * Proteção de rota no cliente: sem sessão administrativa, manda para o login.
- * A proteção real dos dados está na API (as rotas de alunos exigem JWT).
+ * A proteção real dos dados está na API (as rotas de moradores exigem JWT).
  */
 export function RequireAuth({ children }: { children: React.ReactNode }) {
   const { status } = useSession();

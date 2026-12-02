@@ -8,7 +8,7 @@ import { env } from "./env";
 import { accessRoutes } from "./routes/access";
 import { adminRoutes } from "./routes/admin";
 import { healthRoutes } from "./routes/health";
-import { memberRoutes } from "./routes/members";
+import { residentRoutes } from "./routes/residents";
 
 export function createApp() {
   const app = new Hono();
@@ -38,7 +38,7 @@ export function createApp() {
   app.route("/health", healthRoutes);
   app.route("/access", accessRoutes);
   app.route("/admin", adminRoutes);
-  app.route("/members", memberRoutes);
+  app.route("/residents", residentRoutes);
 
   app.notFound((c) => c.json({ error: "Rota não encontrada" }, 404));
 

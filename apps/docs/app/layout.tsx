@@ -15,7 +15,8 @@ const geistMono = localFont({
 
 export const metadata: Metadata = {
   title: { default: "Documentação | EntryFace", template: "%s | EntryFace Docs" },
-  description: "Documentação do EntryFace, cofre de senhas com login por reconhecimento facial",
+  description:
+    "Documentação do EntryFace, cancela de estacionamento de condomínio com liberação por reconhecimento facial",
 };
 
 export default function RootLayout({

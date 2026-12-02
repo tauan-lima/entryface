@@ -6,9 +6,8 @@ URL base em desenvolvimento: `http://localhost:3001`. Todas as requisições e r
 
 ## Convenções
 
-- Rotas de `/vault` e `GET /auth/me` exigem o header `Authorization: Bearer TOKEN`.
-- O `userId` vem sempre do token, nunca do corpo ou da URL.
-- Um recurso de outro usuário responde **404**, como se não existisse.
+- As rotas de `/residents` e `GET /admin/me` exigem o header `Authorization: Bearer TOKEN`, com o token do login da portaria.
+- As rotas de `/access` são públicas: a tela da cancela não tem login, e o morador é identificado pelo rosto.
 - Requisições acima de 64 KB respondem **413**.
 
 ### Formato dos erros
@@ -22,18 +21,19 @@ Erros de validação (**400**) trazem também os campos:
 ```json
 {
   "error": "Dados inválidos",
-  "details": [{ "path": "email", "message": "Email inválido" }]
+  "details": [{ "path": "vehiclePlate", "message": "Placa inválida" }]
 }
 ```
 
 | Status | Quando |
 | --- | --- |
 | 400 | Dados inválidos ou JSON malformado |
-| 401 | Sem token, token inválido/expirado ou credenciais erradas |
-| 404 | Rota ou recurso não encontrado (ou de outro usuário) |
-| 409 | Conflito: email ou nome de categoria já existe |
+| 401 | Sem token, token inválido/expirado, senha errada ou passagem recusada |
+| 404 | Rota ou morador não encontrado |
+| 409 | CPF ou rosto já cadastrado para outro morador |
 | 413 | Corpo da requisição muito grande |
-| 429 | Conta bloqueada por tentativas falhas |
+| 429 | Login da portaria bloqueado por senhas erradas |
+| 503 | Muitos desafios pendentes |
 | 500 | Erro interno (sem detalhes na resposta; detalhes só no log) |
 
 ## Saúde
@@ -44,38 +44,9 @@ Erros de validação (**400**) trazem também os campos:
 200 { "status": "ok" }
 ```
 
-## Autenticação
+## Cancela
 
-### `POST /auth/register`
-
-```json
-{
-  "name": "Maria Silva",
-  "email": "maria@example.com",
-  "pin": "123456",
-  "faceDescriptor": [0.012, -0.087, "... 128 números"]
-}
-```
-
-| Campo | Regra |
-| --- | --- |
-| `name` | 2 a 80 caracteres |
-| `email` | Email válido; espaços removidos e convertido para minúsculas |
-| `pin` | Exatamente 6 dígitos |
-| `faceDescriptor` | Array com 128 números finitos entre -10 e 10 |
-
-Respostas:
-
-```json
-201 {
-  "token": "eyJhbGciOi...",
-  "expiresIn": 3600,
-  "user": { "id": "cm...", "email": "maria@example.com", "name": "Maria Silva", "createdAt": "..." }
-}
-409 { "error": "Este email já está cadastrado" }
-```
-
-### `POST /auth/login/challenge`
+### `POST /access/challenge`
 
 Sorteia o desafio de prova de vida. Sem corpo. O web chama logo depois de ler o rosto de frente.
 
@@ -89,14 +60,13 @@ Sorteia o desafio de prova de vida. Sem corpo. O web chama logo depois de ler o 
 ```
 
 - `directions`: `up`, `down`, `left` ou `right`, sem repetir duas seguidas. A quantidade vem de `LIVENESS_STEPS` (padrão 2). `left` e `right` são do ponto de vista da pessoa.
-- O desafio vale por `LIVENESS_CHALLENGE_TTL_SECONDS` (padrão 60) e para **uma** tentativa de login, com sucesso ou não.
+- O desafio vale por `LIVENESS_CHALLENGE_TTL_SECONDS` (padrão 60) e para **uma** tentativa, com sucesso ou não.
 - Os desafios ficam na memória da API (no máximo 10.000 pendentes). Reiniciar a API invalida os pendentes.
 
-### `POST /auth/login/face`
+### `POST /access/face`
 
 ```json
 {
-  "email": "maria@example.com",
   "challengeId": "3f0c2a4e-8a51-4c0e-9d4c-1f2b7e6a9c10",
   "neutral": {
     "descriptor": ["... 128 números"],
@@ -111,167 +81,171 @@ Sorteia o desafio de prova de vida. Sem corpo. O web chama logo depois de ler o 
 
 | Campo | Regra |
 | --- | --- |
-| `challengeId` | UUID devolvido por `/auth/login/challenge` |
+| `challengeId` | UUID devolvido por `/access/challenge` |
 | `neutral` | Leitura de frente: descriptor (128 números) e 68 pontos faciais `{ x, y }` em pixels do vídeo |
 | `steps` | Uma leitura por direção, na ordem sorteada (1 a 4 passos) |
 
+Morador reconhecido:
+
 ```json
-200 { "token": "...", "expiresIn": 3600, "user": { "...": "..." } }
+200 {
+  "granted": true,
+  "status": "granted",
+  "gateOpened": true,
+  "resident": { "name": "Maria Silva", "unit": "Bloco B, apto 302", "vehiclePlate": "ABC1D23" }
+}
+```
+
+- `vehiclePlate` é `null` quando o morador não tem placa cadastrada.
+
+- `status`: `granted` (morador ativo) ou `inactive` (morador desativado, a cancela não é chamada).
+- `gateOpened`: a cancela respondeu 2xx. Com `granted: true` e `gateOpened: false`, a cancela está fora do ar ou respondeu erro, e o acesso não é registrado.
+
+Passagem recusada:
+
+```json
 401 { "error": "O tempo para a verificação acabou. Tente de novo." }
 401 { "error": "Não foi possível confirmar que é uma pessoa real. Siga as setas na câmera." }
 401 { "error": "Rosto não reconhecido" }
-429 { "error": "Muitas tentativas falhas. Tente novamente mais tarde.", "retryAfterSeconds": 900 }
 ```
 
 Ordem das verificações:
 
 1. Desafio existe, está no prazo e não foi usado. Ele é consumido nesse momento.
 2. Os pontos faciais de cada passo mostram a cabeça virada para a direção pedida, na ordem certa.
-3. O rosto de frente está a no máximo `FACE_MATCH_THRESHOLD` (0,5) do cadastro, e cada rosto virado a no máximo `LIVENESS_FACE_THRESHOLD` (0,6).
+3. O rosto de frente está a no máximo `FACE_MATCH_THRESHOLD` (0,5) de algum morador; vale o mais próximo.
+4. Cada rosto virado está a no máximo `LIVENESS_FACE_THRESHOLD` (0,6) desse morador.
+5. Morador ativo: a API espera `GATE_OPEN_DELAY_MS` (1,5 s) e chama `GET http://<GATE_IP>/open` com prazo de `GATE_TIMEOUT_MS`. A resposta só chega depois dessa pausa e da chamada à cancela.
 
-As etapas 1 e 2 não dependem do usuário, então as respostas não revelam se o email existe. Falhas nas etapas 2 e 3 contam para o bloqueio da conta. O 429 vem com o header `Retry-After`.
+## Portaria
 
-### `POST /auth/login/pin`
+### `POST /admin/login`
 
 ```json
-{ "email": "maria@example.com", "pin": "123456" }
+{ "password": "senha-da-portaria" }
 ```
 
 ```json
-200 { "token": "...", "expiresIn": 3600, "user": { "...": "..." } }
-401 { "error": "Email ou PIN inválidos" }
-429 { "error": "...", "retryAfterSeconds": 900 }
+200 { "token": "eyJhbGciOi...", "expiresIn": 3600 }
+401 { "error": "Senha incorreta" }
+429 { "error": "Muitas tentativas falhas. Tente novamente mais tarde.", "retryAfterSeconds": 900 }
 ```
 
-### `GET /auth/me`
+Depois de `MAX_LOGIN_ATTEMPTS` (5) senhas erradas seguidas, o login fica bloqueado por `LOCKOUT_MINUTES` (15), inclusive para a senha certa. O 429 vem com o header `Retry-After`.
 
-Requer token.
+### `GET /admin/me`
+
+Requer token. Usado pelo web para conferir se a sessão ainda vale.
 
 ```json
-200 { "user": { "id", "email", "name", "createdAt" } }
+200 { "role": "admin" }
 401 { "error": "Não autenticado" }
 401 { "error": "Sessão inválida ou expirada" }
 ```
 
-## Entradas do cofre
+## Moradores
 
-### `GET /vault/entries`
+Todas as rotas exigem o token da portaria. O descriptor facial nunca aparece nas respostas.
 
-Query opcional, combinável: `search` (título, usuário ou URL, sem diferenciar maiúsculas), `categoryId` e `tag`.
-
-```http
-GET /vault/entries?search=git&tag=dev
-```
-
-A listagem não traz a senha nem as anotações:
-
-```json
-200 {
-  "entries": [
-    {
-      "id": "cm...",
-      "title": "GitHub",
-      "username": "maria",
-      "url": "https://github.com",
-      "tags": ["dev"],
-      "hasNotes": true,
-      "category": { "id": "cm...", "name": "Trabalho" },
-      "createdAt": "...",
-      "updatedAt": "..."
-    }
-  ]
-}
-```
-
-Ordenação: título (A-Z) e, em caso de empate, a mais recente primeiro.
-
-### `GET /vault/entries/:id`
-
-Detalhe com a senha e as anotações decifradas.
-
-```json
-200 { "entry": { "...resumo": "...", "password": "S3nh@", "notes": "texto ou null" } }
-404 { "error": "Entrada não encontrada" }
-```
-
-### `POST /vault/entries`
+Formato de um morador:
 
 ```json
 {
-  "title": "GitHub",
-  "username": "maria",
-  "url": "github.com",
-  "password": "S3nh@-Sup3r-Secreta!",
-  "notes": "códigos de recuperação",
-  "tags": ["Dev", "git"],
-  "categoryId": null
+  "id": "cm...",
+  "name": "Maria Silva",
+  "cpf": "52998224725",
+  "email": "maria@example.com",
+  "phone": "(11) 98888-7777",
+  "unit": "Bloco B, apto 302",
+  "vehiclePlate": "ABC1D23",
+  "active": true,
+  "status": "granted",
+  "lastAccessAt": null,
+  "createdAt": "...",
+  "updatedAt": "..."
+}
+```
+
+### `GET /residents`
+
+Query opcional `search`: busca por nome ou unidade (contém, sem diferenciar maiúsculas), placa (começa com, ignorando hífen) ou CPF (começa com, só quando o texto tem apenas dígitos e pontuação). Ordenado por nome.
+
+```http
+GET /residents?search=bloco%20b
+```
+
+```json
+200 { "residents": [{ "...": "..." }] }
+```
+
+### `GET /residents/:id`
+
+```json
+200 { "resident": { "...": "..." } }
+404 { "error": "Morador não encontrado" }
+```
+
+### `POST /residents`
+
+```json
+{
+  "name": "Maria Silva",
+  "cpf": "529.982.247-25",
+  "email": "maria@example.com",
+  "phone": "(11) 98888-7777",
+  "unit": "Bloco B, apto 302",
+  "vehiclePlate": "abc-1d23",
+  "active": true,
+  "faceDescriptor": [0.012, -0.087, "... 128 números"]
 }
 ```
 
 | Campo | Regra |
 | --- | --- |
-| `title` | Obrigatório, até 120 caracteres |
-| `username` | Opcional, até 254 caracteres |
-| `url` | Opcional; só `http` ou `https`. Sem protocolo, recebe `https://` |
-| `password` | Obrigatória, até 1024 caracteres |
-| `notes` | Opcional, até 10.000 caracteres |
-| `tags` | Até 10, cada uma com até 30 caracteres; viram minúsculas e sem duplicatas |
-| `categoryId` | Opcional; precisa ser uma categoria do próprio usuário |
+| `name` | 2 a 80 caracteres |
+| `cpf` | CPF válido (dígitos verificadores); a pontuação é removida |
+| `email` | Opcional; email válido, convertido para minúsculas |
+| `phone` | Opcional; 8 a 20 caracteres entre dígitos, espaço, `(`, `)`, `+` e `-` |
+| `unit` | 1 a 40 caracteres |
+| `vehiclePlate` | Opcional; padrão antigo (`ABC1234`) ou Mercosul (`ABC1D23`). Hífen e espaços são removidos e as letras viram maiúsculas |
+| `active` | Opcional, padrão `true` |
+| `faceDescriptor` | Array com 128 números finitos |
 
-Campos de texto vazios viram `null`.
-
-```json
-201 { "entry": { "...detalhe completo": "..." } }
-404 { "error": "Categoria não encontrada" }
-```
-
-### `PUT /vault/entries/:id`
-
-Atualização parcial: envie só os campos que mudam. Mesmas regras do `POST`.
+Campos opcionais com texto vazio viram `null`.
 
 ```json
-{ "password": "nova-senha", "notes": "" }
+201 { "resident": { "...": "..." } }
+409 { "error": "Já existe um morador com este CPF" }
+409 { "error": "Este rosto já está cadastrado para Maria Silva" }
+```
+
+### `PUT /residents/:id`
+
+Atualização parcial: envie só os campos que mudam. Mesmas regras do `POST`. O rosto só é trocado se vier um `faceDescriptor`.
+
+```json
+{ "unit": "Bloco C, apto 12", "active": false }
 ```
 
 ```json
-200 { "entry": { "...": "..." } }
-404 { "error": "Entrada não encontrada" }
+200 { "resident": { "...": "..." } }
+404 { "error": "Morador não encontrado" }
+409 { "error": "..." }
 ```
 
-### `DELETE /vault/entries/:id`
+### `DELETE /residents/:id`
 
 ```txt
 204 (sem corpo)
-404 { "error": "Entrada não encontrada" }
-```
-
-## Categorias
-
-| Método | Rota | Corpo | Resposta |
-| --- | --- | --- | --- |
-| `GET` | `/vault/categories` | - | `200 { categories: [{ id, name, entryCount }] }` |
-| `POST` | `/vault/categories` | `{ "name": "Trabalho" }` | `201 { category }` ou `409` |
-| `PUT` | `/vault/categories/:id` | `{ "name": "Empresa" }` | `200 { category }`, `404` ou `409` |
-| `DELETE` | `/vault/categories/:id` | - | `204` ou `404` |
-
-O nome tem de 1 a 40 caracteres e é único por usuário. Excluir uma categoria deixa as entradas dela sem categoria.
-
-## Tags
-
-### `GET /vault/tags`
-
-Tags derivadas das entradas do usuário, em ordem alfabética:
-
-```json
-200 { "tags": [{ "name": "dev", "count": 2 }, { "name": "financas", "count": 1 }] }
+404 { "error": "Morador não encontrado" }
 ```
 
 ## Exemplo com curl
 
 ```sh
-TOKEN=$(curl -s -X POST localhost:3001/auth/login/pin \
+TOKEN=$(curl -s -X POST localhost:3001/admin/login \
   -H 'Content-Type: application/json' \
-  -d '{"email":"maria@example.com","pin":"123456"}' | jq -r .token)
+  -d '{"password":"senha-da-portaria"}' | jq -r .token)
 
-curl -s localhost:3001/vault/entries?search=git -H "Authorization: Bearer $TOKEN"
+curl -s 'localhost:3001/residents?search=bloco' -H "Authorization: Bearer $TOKEN"
 ```

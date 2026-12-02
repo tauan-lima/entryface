@@ -14,7 +14,7 @@ export class AdminLockedError extends Error {
 }
 
 /**
- * Login da recepção: uma senha única (ADMIN_PASSWORD). Comparação em tempo
+ * Login da portaria: uma senha única (ADMIN_PASSWORD). Comparação em tempo
  * constante e bloqueio temporário após várias senhas erradas seguidas.
  * O contador fica em memória: suficiente para uma instância da API.
  */

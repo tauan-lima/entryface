@@ -14,7 +14,7 @@ export function AdminHeader() {
 
   function logout() {
     signOut();
-    toast.info("Você saiu da recepção.");
+    toast.info("Você saiu da portaria.");
     router.replace("/admin/login");
   }
 
@@ -29,7 +29,7 @@ export function AdminHeader() {
           <Button asChild variant="ghost" size="sm">
             <Link href="/">
               <MonitorIcon aria-hidden />
-              Tela da catraca
+              Tela da cancela
             </Link>
           </Button>
           <ThemeToggle />

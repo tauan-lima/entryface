@@ -9,7 +9,7 @@ export const app = createApp();
 
 /** Limpa todas as tabelas do banco de teste. */
 export async function resetDatabase() {
-  await prisma.member.deleteMany();
+  await prisma.resident.deleteMany();
 }
 
 /** Descriptor determinístico para testes (valores entre -0.5 e 0.5). */
@@ -60,28 +60,30 @@ export async function adminToken() {
 /** CPFs válidos (dígitos verificadores corretos) para os testes. */
 export const CPFS = ["52998224725", "11144477735", "39053344705"] as const;
 
-export const defaultMember = {
+export const defaultResident = {
   name: "Maria Silva",
   cpf: "529.982.247-25",
   email: "maria@example.com",
   phone: "(11) 98888-7777",
-  plan: "Mensal",
-  planExpiresAt: "2099-12-31",
+  unit: "Bloco B, apto 302",
+  vehiclePlate: "abc-1d23",
   faceDescriptor: makeDescriptor(1),
 };
 
-/** Cadastra um aluno pela API e devolve o corpo da resposta. */
-export async function createMember(overrides: Partial<typeof defaultMember> & Record<string, unknown> = {}) {
-  const res = await postJson("/members", { ...defaultMember, ...overrides }, await adminToken());
+/** Cadastra um morador pela API e devolve o corpo da resposta. */
+export async function createResident(
+  overrides: Partial<typeof defaultResident> & Record<string, unknown> = {},
+) {
+  const res = await postJson("/residents", { ...defaultResident, ...overrides }, await adminToken());
   if (res.status !== 201) throw new Error(`Cadastro falhou: ${res.status} ${await res.text()}`);
-  return (await readJson(res)).member;
+  return (await readJson(res)).resident;
 }
 
 /**
- * Simula a catraca: intercepta o fetch para http://<TURNSTILE_IP>/open.
+ * Simula a cancela: intercepta o fetch para http://<GATE_IP>/open.
  * `respond` decide a resposta (padrão: 200). Restaure com `.mockRestore()`.
  */
-export function mockTurnstile(respond: () => Response | Promise<Response> = () => new Response("ok")) {
+export function mockGate(respond: () => Response | Promise<Response> = () => new Response("ok")) {
   return spyOn(globalThis, "fetch").mockImplementation((async () => respond()) as unknown as typeof fetch);
 }
 
@@ -92,7 +94,7 @@ export async function requestChallenge(): Promise<Challenge> {
 }
 
 type FaceAccessOptions = {
-  /** Descriptor enviado em todas as leituras (padrão: o do aluno padrão). */
+  /** Descriptor enviado em todas as leituras (padrão: o do morador padrão). */
   descriptor?: number[];
   /** Pose da cabeça em cada passo. Padrão: a pose certa para a direção sorteada. */
   poseFor?: (direction: Direction) => HeadPose;
@@ -106,7 +108,7 @@ type FaceAccessOptions = {
 export function buildFaceAccess(
   challenge: Challenge,
   {
-    descriptor = defaultMember.faceDescriptor,
+    descriptor = defaultResident.faceDescriptor,
     poseFor = (direction) => HEAD_POSES[direction],
     directions = (c) => c.directions,
     flat = false,
@@ -123,7 +125,7 @@ export function buildFaceAccess(
   };
 }
 
-/** Pede um desafio e tenta passar na catraca. */
+/** Pede um desafio e tenta passar na cancela. */
 export async function passWithFace(options?: FaceAccessOptions) {
   const challenge = await requestChallenge();
   return postJson("/access/face", buildFaceAccess(challenge, options));

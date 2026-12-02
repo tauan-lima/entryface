@@ -22,7 +22,7 @@ describe("apiRequest", () => {
 
   it("envia JSON, Authorization e query string", async () => {
     const fetchMock = mockFetch(200, { ok: true });
-    await apiRequest("/members", {
+    await apiRequest("/residents", {
       method: "POST",
       body: { a: 1 },
       token: "jwt",
@@ -30,7 +30,7 @@ describe("apiRequest", () => {
     });
 
     const [url, init] = fetchMock.mock.calls[0] as unknown as [URL, RequestInit];
-    expect(url.toString()).toBe("http://localhost:3001/members?search=git");
+    expect(url.toString()).toBe("http://localhost:3001/residents?search=git");
     expect(init.headers).toEqual({
       "Content-Type": "application/json",
       Authorization: "Bearer jwt",
@@ -44,7 +44,7 @@ describe("apiRequest", () => {
       details: [{ path: "email", message: "Email inválido" }],
     });
 
-    const error = await apiRequest("/members", { method: "POST", body: {} }).catch(
+    const error = await apiRequest("/residents", { method: "POST", body: {} }).catch(
       (e: unknown) => e,
     );
     expect(error).toBeInstanceOf(ApiError);
@@ -67,7 +67,7 @@ describe("apiRequest", () => {
     expect(handler).not.toHaveBeenCalled();
 
     mockFetch(401, { error: "Sessão inválida" });
-    await apiRequest("/members", { token: "expirado" }).catch(() => {});
+    await apiRequest("/residents", { token: "expirado" }).catch(() => {});
     expect(handler).toHaveBeenCalledTimes(1);
   });
 
@@ -83,6 +83,6 @@ describe("apiRequest", () => {
 
   it("aceita 204 sem corpo", async () => {
     mockFetch(204, null);
-    expect(await apiRequest("/members/1", { method: "DELETE" })).toBeNull();
+    expect(await apiRequest("/residents/1", { method: "DELETE" })).toBeNull();
   });
 });

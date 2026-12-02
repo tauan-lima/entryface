@@ -8,12 +8,42 @@ Next.js 16 com App Router, React 19, Tailwind CSS 4 e componentes do shadcn/ui (
 
 | Rota | Tela | Acesso |
 | --- | --- | --- |
-| `/` | Apresentação, com links para entrar e criar conta | Público |
-| `/register` | Cadastro em 2 passos: dados e PIN, depois o rosto | Só sem sessão |
-| `/login` | Email, depois rosto ou PIN | Só sem sessão |
-| `/vault` | Cofre de senhas | Só com sessão |
+| `/` | Tela da cancela: câmera e resultado da passagem | Público (fica no totem da entrada) |
+| `/admin/login` | Login da portaria com a senha única | Só sem sessão |
+| `/admin` | Cadastro de moradores | Só com sessão |
 
-Com sessão ativa, `/login` e `/register` redirecionam para `/vault`. Sem sessão, `/vault` redireciona para `/login`. Essa proteção é só de navegação: quem protege os dados de verdade é a API, que exige o JWT em todas as rotas do cofre.
+Com sessão ativa, `/admin/login` redireciona para `/admin`. Sem sessão, `/admin` redireciona para o login. Essa proteção é só de navegação: quem protege os dados de verdade é a API, que exige o JWT em todas as rotas de `/residents`.
+
+## Tela da cancela
+
+`components/kiosk/gate-kiosk.tsx` (`GateKiosk`):
+
+- Câmera com leitura automática (3 amostras de frente) e prova de vida.
+- Painel ao lado, só com a instrução ("Olhe para a câmera") e os erros: rosto não reconhecido, prova de vida falhou, desafio expirado ou câmera indisponível.
+- O resultado da passagem abre num **modal de tela cheia** para o morador conferir os dados:
+  - **Entrada liberada** (fundo verde) ou **Acesso bloqueado** (fundo vermelho, morador inativo, com o aviso para procurar a portaria);
+  - nome, unidade e placa do veículo ("Não cadastrada" quando não há placa);
+  - com a entrada liberada mas sem resposta do ESP8266, mostra "A cancela não respondeu. Procure a portaria."
+- Depois de concluir a prova de vida, a API espera 1,5 s (`GATE_OPEN_DELAY_MS`) antes de mandar a cancela abrir, então o modal aparece depois dessa pausa.
+- O modal fecha sozinho em 8 segundos (`RESULT_DISPLAY_MS`) ou pelo botão **Fechar**, e a tela volta para "Olhe para a câmera".
+
+## Portaria
+
+| Arquivo | Papel |
+| --- | --- |
+| `lib/residents-api.ts` | Cliente tipado das rotas `/residents` |
+| `components/admin/residents-view.tsx` | Lista com busca, situação, último acesso, editar e excluir |
+| `components/admin/resident-form-dialog.tsx` | Cadastro em 2 passos (dados e unidade, depois o rosto) e edição |
+| `components/admin/admin-header.tsx` | Cabeçalho com link para a tela da cancela, tema e "Sair" |
+| `app/admin/login/admin-login-form.tsx` | Login com a senha da portaria, com aviso de bloqueio (429) |
+
+Detalhes de comportamento:
+
+- A busca (nome, unidade, placa ou CPF) espera 300 ms depois da última tecla antes de chamar a API. Enquanto uma nova busca carrega, a lista anterior continua visível.
+- O CPF ganha máscara enquanto é digitado. A placa vira maiúscula e é validada no padrão antigo (`ABC1234`) ou Mercosul (`ABC1D23`), com ou sem hífen.
+- Na edição, os dados podem ser salvos sem trocar o rosto. **Recadastrar rosto** abre a câmera de novo.
+- Erros da API voltam para o campo certo: CPF repetido marca o CPF; erro 400 marca os campos de `details`.
+- Excluir um morador pede confirmação.
 
 ## Reconhecimento facial
 
@@ -21,81 +51,51 @@ Com sessão ativa, `/login` e `/register` redirecionam para `/vault`. Sem sessã
 | --- | --- |
 | `lib/face/engine.ts` | Carrega o face-api e os modelos uma vez só (import dinâmico, fora do SSR). Usa WebGL e cai para CPU se precisar. |
 | `lib/face/descriptor.ts` | Funções puras: média das amostras e mensagens de erro da câmera |
-| `components/face/face-camera.tsx` | Webcam, guia oval, status ao vivo, barra de progresso e captura |
+| `lib/face/liveness.ts` | Executa o desafio: espera cada movimento, lê o rosto na pose e pede para voltar à frente |
+| `components/face/face-camera.tsx` | Webcam, guia oval, status ao vivo, setas do desafio e captura |
 | `scripts/copy-face-models.ts` | Copia os modelos para `public/models` antes do `dev` e do `build` |
 
 Modelos usados (cerca de 6,7 MB no total):
 
 - `tiny_face_detector`: encontra o rosto, é leve e rápido.
-- `face_landmark_68`: pontos do rosto, usados para alinhar antes do reconhecimento.
+- `face_landmark_68`: pontos do rosto, usados para alinhar antes do reconhecimento e para a prova de vida.
 - `face_recognition`: gera o descriptor de 128 números.
-
-| `lib/face/liveness.ts` | Executa o desafio: espera cada movimento, lê o rosto na pose e pede para voltar à frente |
 
 Comportamento do `FaceCamera`:
 
 - A cada 400 ms detecta os rostos e os pontos faciais e mostra o status: procurando, rosto detectado, olhe de frente ou mais de um rosto.
 - A leitura só começa com exatamente um rosto **de frente**, porque essa leitura é a referência do desafio.
-- Com `autoCapture` (login e cadastro), a leitura começa sozinha depois de duas detecções seguidas. Depois de uma tentativa, só recomeça quando o rosto sai e volta ao quadro. O botão continua disponível.
-- A leitura de frente junta várias amostras (5 no cadastro, 3 no login) e devolve a média do descriptor e dos pontos.
-- Com `requestChallenge` (só no login), busca o desafio na API e roda a prova de vida:
+- Com `autoCapture` (tela da cancela), a leitura começa sozinha depois de duas detecções seguidas. Depois de uma tentativa, só recomeça quando o rosto sai e volta ao quadro. O botão continua disponível.
+- A leitura de frente junta várias amostras (5 no cadastro, 3 na cancela) e devolve a média do descriptor e dos pontos.
+- Com `requestChallenge` (só na cancela), busca o desafio na API e roda a prova de vida:
   - mostra uma seta piscando na borda do vídeo, do lado para onde olhar, e o texto ("Vire o rosto para a sua direita", "Olhe para cima"...);
   - avisa "Para o outro lado" quando a pessoa vira para o lado oposto;
   - aceita o movimento depois de dois frames seguidos na pose certa e faz uma leitura completa nessa pose;
   - entre uma direção e outra, pede "Agora olhe para a frente";
   - cada movimento tem 8 segundos; se o tempo acabar, mostra o erro e a tentativa termina.
-- Se a câmera não puder ser usada, mostra o motivo: permissão negada, nenhuma câmera, câmera em uso ou contexto inseguro. No login, isso troca a tela sozinho para o PIN.
+- Se a câmera não puder ser usada, mostra o motivo: permissão negada, nenhuma câmera, câmera em uso ou contexto inseguro.
 - A câmera é desligada e o desafio é cancelado quando o componente sai da tela.
 
-O preview da câmera é espelhado, como um espelho. Por isso "direita" é sempre a direita da pessoa, e a seta aparece do lado direito da tela.
+O preview da câmera é espelhado. Por isso "direita" é sempre a direita da pessoa, e a seta aparece do lado direito da tela.
 
-## Sessão
+## Sessão da portaria
 
 | Arquivo | Papel |
 | --- | --- |
 | `lib/api.ts` | Cliente HTTP: URL base, header `Authorization`, `ApiError` com `details` e `retryAfterSeconds` |
-| `lib/session-store.ts` | Sessão (token, expiração e usuário) no `localStorage` |
+| `lib/session-store.ts` | Token e expiração no `localStorage` (`entryface.adminSession`) |
 | `lib/session.tsx` | Hook `useSession` via `useSyncExternalStore` e `SessionWatcher` |
 
 - A sessão é sincronizada entre abas: sair em uma aba sai em todas.
 - O `SessionWatcher` encerra a sessão quando o JWT expira e quando a API responde 401 em uma requisição autenticada.
 - No servidor a sessão é "desconhecida". As telas protegidas mostram um skeleton até o navegador ler o `localStorage`, o que evita erros de hidratação.
 
-## Cofre
-
-| Arquivo | Papel |
-| --- | --- |
-| `lib/vault-api.ts` | Cliente tipado das rotas `/vault` |
-| `lib/use-vault.ts` | Carrega entradas, categorias e tags; `useDebouncedValue` para a busca |
-| `components/vault/vault-view.tsx` | Tela principal: busca, filtros, lista e estados vazio/erro/carregando |
-| `components/vault/entry-card.tsx` | Card de cada senha: copiar, mostrar, editar e excluir |
-| `components/vault/entry-form-dialog.tsx` | Criar e editar senhas |
-| `components/vault/password-generator.tsx` | Gerador de senhas embutido no formulário |
-| `components/vault/category-manager-dialog.tsx` | Criar, renomear e excluir categorias |
-| `components/vault/tags-input.tsx` | Campo de tags (Enter ou vírgula adiciona) |
-
-Detalhes de comportamento:
-
-- A busca espera 300 ms depois da última tecla antes de chamar a API.
-- Enquanto uma nova busca carrega, a lista anterior continua visível.
-- A listagem não traz senhas. "Mostrar senha" e "Copiar senha" buscam o detalhe na hora, e a senha revelada some sozinha depois de 15 segundos.
-- Clicar numa tag do card filtra o cofre por ela.
-- Excluir uma senha pede confirmação.
-
-### Gerador de senhas (`lib/password-generator.ts`)
-
-- Usa `crypto.getRandomValues` com *rejection sampling*, para que nenhum caractere seja mais provável que outro.
-- Garante pelo menos um caractere de cada tipo escolhido e embaralha o resultado (Fisher-Yates).
-- Tamanho de 8 a 64 (padrão 20); minúsculas, maiúsculas, números e símbolos; opção de evitar caracteres parecidos (0/O, 1/l/I).
-- `estimateStrength` estima a força pela entropia e alimenta o medidor de 5 níveis. É uma indicação visual, não uma auditoria.
-
 ## Acessibilidade
 
 - Campos com `label`, erros ligados por `aria-describedby` e marcados com `aria-invalid`.
-- Status da câmera e mensagens dinâmicas em regiões `aria-live`.
+- Status da câmera e resultado da cancela em regiões `aria-live`.
 - Botões só com ícone têm `aria-label`.
-- PIN mascarado com "•", mas o campo continua acessível ao leitor de tela.
-- Tema claro/escuro seguindo o sistema, com alternância no cabeçalho do cofre.
+- Tema claro/escuro seguindo o sistema, com alternância no cabeçalho da portaria.
 
 > Validar conformidade com WCAG exige teste manual com tecnologias assistivas. Os itens acima são boas práticas aplicadas, não uma certificação.
 
@@ -112,10 +112,8 @@ bun test
 | `session-store.test.ts` | Salvar, expirar, conteúdo corrompido, notificação |
 | `descriptor.test.ts` | Média das amostras e mensagens de erro |
 | `face-camera.test.tsx` | Captura manual e automática, rosto de lado, dois rostos, permissão negada, desafio completo, foto rejeitada, lado errado, falha ao buscar o desafio |
-| `register-flow.test.tsx` | Validação dos dados do cadastro |
-| `login-flow.test.tsx` | Login facial com prova de vida, sem repetir sozinho, troca para PIN, câmera indisponível, bloqueio 429 |
-| `password-generator.test.ts` | Tamanho, conjuntos, ambíguos, unicidade, distribuição, força, tags |
-| `vault-view.test.tsx` | Lista sem senha, revelar, busca, filtro por tag, criar com o gerador, excluir |
+| `gate-kiosk.test.tsx` | Entrada liberada com nome, unidade e placa no modal, fechar o modal, morador sem placa, morador inativo, cancela sem resposta, rosto não reconhecido sem repetir sozinho, câmera indisponível |
+| `resident-form.test.ts` | Validação dos campos do morador, placa antiga e Mercosul, máscara de CPF |
 
 Configuração em `bunfig.toml`: o `tests/setup` registra o happy-dom e limpa o DOM e o `localStorage` entre os testes.
 

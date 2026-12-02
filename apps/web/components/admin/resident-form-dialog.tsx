@@ -19,28 +19,29 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ApiError } from "@/lib/api";
 import { isValidCpf } from "@/lib/cpf";
-import { formatCpf, onlyDigits } from "@/lib/format";
-import { membersApi, type Member, type MemberInput } from "@/lib/members-api";
+import { formatCpf, normalizePlate, onlyDigits } from "@/lib/format";
+import { residentsApi, type Resident, type ResidentInput } from "@/lib/residents-api";
 import { useSession } from "@/lib/session";
 
-export type MemberFields = {
+export type ResidentFields = {
   name: string;
   cpf: string;
   email: string;
   phone: string;
-  plan: string;
-  planExpiresAt: string;
+  unit: string;
+  vehiclePlate: string;
   active: boolean;
 };
 
-type TextField = Exclude<keyof MemberFields, "active">;
+type TextField = Exclude<keyof ResidentFields, "active">;
 type Errors = Partial<Record<TextField, string>>;
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_PATTERN = /^[\d\s()+-]{8,20}$/;
-const PLAN_SUGGESTIONS = ["Mensal", "Trimestral", "Semestral", "Anual"];
+/** Padrão antigo (ABC1234) ou Mercosul (ABC1D23), já sem hífen. */
+const PLATE_PATTERN = /^[A-Z]{3}\d[A-Z0-9]\d{2}$/;
 
-export function validateMemberFields(fields: MemberFields): Errors {
+export function validateResidentFields(fields: ResidentFields): Errors {
   const errors: Errors = {};
   if (fields.name.trim().length < 2) errors.name = "Informe o nome";
   if (!isValidCpf(fields.cpf)) errors.cpf = "CPF inválido";
@@ -50,38 +51,45 @@ export function validateMemberFields(fields: MemberFields): Errors {
   if (fields.phone.trim() && !PHONE_PATTERN.test(fields.phone.trim())) {
     errors.phone = "Telefone inválido";
   }
-  if (!fields.plan.trim()) errors.plan = "Informe o plano";
+  if (!fields.unit.trim()) errors.unit = "Informe a unidade";
+  const plate = normalizePlate(fields.vehiclePlate);
+  if (plate && !PLATE_PATTERN.test(plate)) errors.vehiclePlate = "Placa inválida";
   return errors;
 }
 
-function toInput(fields: MemberFields): MemberInput {
+function toInput(fields: ResidentFields): ResidentInput {
   return {
     name: fields.name.trim(),
     cpf: onlyDigits(fields.cpf),
     email: fields.email.trim() || null,
     phone: fields.phone.trim() || null,
-    plan: fields.plan.trim(),
-    planExpiresAt: fields.planExpiresAt || null,
+    unit: fields.unit.trim(),
+    vehiclePlate: normalizePlate(fields.vehiclePlate) || null,
     active: fields.active,
   };
 }
 
-type MemberFormDialogProps = {
+type ResidentFormDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** null = novo aluno */
-  member: Member | null;
+  /** null = novo morador */
+  resident: Resident | null;
   onSaved: () => void;
 };
 
-export function MemberFormDialog({ open, onOpenChange, member, onSaved }: MemberFormDialogProps) {
+export function ResidentFormDialog({
+  open,
+  onOpenChange,
+  resident,
+  onSaved,
+}: ResidentFormDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[92svh] overflow-y-auto sm:max-w-lg">
         {open && (
-          <MemberForm
-            key={member?.id ?? "new"}
-            member={member}
+          <ResidentForm
+            key={resident?.id ?? "new"}
+            resident={resident}
             onDone={() => onOpenChange(false)}
             onSaved={onSaved}
           />
@@ -91,12 +99,12 @@ export function MemberFormDialog({ open, onOpenChange, member, onSaved }: Member
   );
 }
 
-function MemberForm({
-  member,
+function ResidentForm({
+  resident,
   onDone,
   onSaved,
 }: {
-  member: Member | null;
+  resident: Resident | null;
   onDone: () => void;
   onSaved: () => void;
 }) {
@@ -104,26 +112,26 @@ function MemberForm({
   const ids = useId();
   const id = (name: string) => `${ids}-${name}`;
   const [step, setStep] = useState<"details" | "face">("details");
-  const [fields, setFields] = useState<MemberFields>({
-    name: member?.name ?? "",
-    cpf: formatCpf(member?.cpf ?? ""),
-    email: member?.email ?? "",
-    phone: member?.phone ?? "",
-    plan: member?.plan ?? "",
-    planExpiresAt: member?.planExpiresAt ?? "",
-    active: member?.active ?? true,
+  const [fields, setFields] = useState<ResidentFields>({
+    name: resident?.name ?? "",
+    cpf: formatCpf(resident?.cpf ?? ""),
+    email: resident?.email ?? "",
+    phone: resident?.phone ?? "",
+    unit: resident?.unit ?? "",
+    vehiclePlate: resident?.vehiclePlate ?? "",
+    active: resident?.active ?? true,
   });
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  function set<K extends keyof MemberFields>(key: K, value: MemberFields[K]) {
+  function set<K extends keyof ResidentFields>(key: K, value: ResidentFields[K]) {
     setFields((current) => ({ ...current, [key]: value }));
     if (key !== "active") setErrors((current) => ({ ...current, [key]: undefined }));
   }
 
   function validate() {
-    const found = validateMemberFields(fields);
+    const found = validateResidentFields(fields);
     setErrors(found);
     return Object.keys(found).length === 0;
   }
@@ -159,16 +167,16 @@ function MemberForm({
     event.preventDefault();
     setFormError(null);
     if (!validate()) return;
-    // Novo aluno: o rosto é obrigatório, então segue para a câmera.
-    if (!member) {
+    // Novo morador: o rosto é obrigatório, então segue para a câmera.
+    if (!resident) {
       setStep("face");
       return;
     }
     if (!token) return;
     setSaving(true);
     try {
-      await membersApi.update(token, member.id, toInput(fields));
-      finish("Aluno atualizado.");
+      await residentsApi.update(token, resident.id, toInput(fields));
+      finish("Morador atualizado.");
     } catch (error) {
       if (!handleApiError(error)) setFormError("Erro ao salvar.");
     } finally {
@@ -186,11 +194,11 @@ function MemberForm({
     setFormError(null);
     const input = { ...toInput(fields), faceDescriptor: neutral.descriptor };
     try {
-      if (member) {
-        await membersApi.update(token, member.id, input);
+      if (resident) {
+        await residentsApi.update(token, resident.id, input);
         finish("Rosto e dados atualizados.");
       } else {
-        await membersApi.create(token, input);
+        await residentsApi.create(token, input);
         finish(`${input.name} foi cadastrado(a).`);
       }
     } catch (error) {
@@ -199,15 +207,15 @@ function MemberForm({
     }
   }
 
-  const title = member ? "Editar aluno" : "Novo aluno";
+  const title = resident ? "Editar morador" : "Novo morador";
 
   if (step === "face") {
     return (
       <>
         <DialogHeader>
-          <DialogTitle>{member ? "Recadastrar rosto" : "Cadastrar rosto"}</DialogTitle>
+          <DialogTitle>{resident ? "Recadastrar rosto" : "Cadastrar rosto"}</DialogTitle>
           <DialogDescription>
-            Peça para {fields.name.trim() || "o aluno"} olhar de frente para a câmera, sozinho
+            Peça para {fields.name.trim() || "o morador"} olhar de frente para a câmera, sozinho
             no enquadramento.
           </DialogDescription>
         </DialogHeader>
@@ -221,7 +229,7 @@ function MemberForm({
           </Alert>
           <FaceCamera
             samples={5}
-            captureLabel={member ? "Salvar novo rosto" : "Cadastrar rosto e salvar"}
+            captureLabel={resident ? "Salvar novo rosto" : "Cadastrar rosto e salvar"}
             onCapture={saveWithFace}
           />
           {formError && (
@@ -243,9 +251,9 @@ function MemberForm({
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription>
-          {member
-            ? "Altere os dados ou recadastre o rosto do aluno."
-            : "Passo 1 de 2: dados e plano. Depois, o rosto."}
+          {resident
+            ? "Altere os dados ou recadastre o rosto do morador."
+            : "Passo 1 de 2: dados e unidade. Depois, o rosto."}
         </DialogDescription>
       </DialogHeader>
       <form onSubmit={saveDetails} noValidate className="flex flex-col gap-4">
@@ -301,34 +309,35 @@ function MemberForm({
         </Field>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field id={id("plan")} label="Plano" error={errors.plan}>
+          <Field id={id("unit")} label="Unidade" error={errors.unit}>
             <Input
-              id={id("plan")}
-              value={fields.plan}
-              list={id("plan-suggestions")}
-              placeholder="Ex.: Mensal"
+              id={id("unit")}
+              value={fields.unit}
+              placeholder="Ex.: Bloco B, apto 302"
               autoComplete="off"
-              onChange={(e) => set("plan", e.target.value)}
-              aria-invalid={!!errors.plan || undefined}
-              aria-describedby={errors.plan ? `${id("plan")}-error` : undefined}
+              onChange={(e) => set("unit", e.target.value)}
+              aria-invalid={!!errors.unit || undefined}
+              aria-describedby={errors.unit ? `${id("unit")}-error` : undefined}
             />
-            <datalist id={id("plan-suggestions")}>
-              {PLAN_SUGGESTIONS.map((plan) => (
-                <option key={plan} value={plan} />
-              ))}
-            </datalist>
           </Field>
-          <Field id={id("planExpiresAt")} label="Vencimento do plano" error={errors.planExpiresAt}>
+          <Field id={id("vehiclePlate")} label="Placa (opcional)" error={errors.vehiclePlate}>
             <Input
-              id={id("planExpiresAt")}
-              type="date"
-              value={fields.planExpiresAt}
-              onChange={(e) => set("planExpiresAt", e.target.value)}
-              aria-describedby={`${id("planExpiresAt")}-hint`}
+              id={id("vehiclePlate")}
+              value={fields.vehiclePlate}
+              placeholder="ABC1D23"
+              autoComplete="off"
+              className="font-mono uppercase"
+              onChange={(e) => set("vehiclePlate", e.target.value.toUpperCase())}
+              aria-invalid={!!errors.vehiclePlate || undefined}
+              aria-describedby={
+                errors.vehiclePlate ? `${id("vehiclePlate")}-error` : `${id("vehiclePlate")}-hint`
+              }
             />
-            <p id={`${id("planExpiresAt")}-hint`} className="text-xs text-muted-foreground">
-              Em branco: o plano não vence.
-            </p>
+            {!errors.vehiclePlate && (
+              <p id={`${id("vehiclePlate")}-hint`} className="text-xs text-muted-foreground">
+                Só para consulta da portaria.
+              </p>
+            )}
           </Field>
         </div>
 
@@ -340,9 +349,9 @@ function MemberForm({
             className="mt-0.5"
           />
           <div className="flex flex-col gap-1">
-            <Label htmlFor={id("active")}>Aluno ativo</Label>
+            <Label htmlFor={id("active")}>Morador ativo</Label>
             <p className="text-xs text-muted-foreground">
-              Aluno inativo não passa na catraca, mesmo com o plano em dia.
+              Morador inativo não abre a cancela (ex.: mudou-se do condomínio).
             </p>
           </div>
         </div>
@@ -357,7 +366,7 @@ function MemberForm({
           <Button type="button" variant="outline" onClick={onDone}>
             Cancelar
           </Button>
-          {member && (
+          {resident && (
             <Button type="button" variant="secondary" onClick={goToFace} disabled={saving}>
               <ScanFaceIcon aria-hidden />
               Recadastrar rosto
@@ -365,7 +374,7 @@ function MemberForm({
           )}
           <Button type="submit" disabled={saving}>
             {saving && <Loader2Icon className="animate-spin" aria-hidden />}
-            {member ? (
+            {resident ? (
               "Salvar"
             ) : (
               <>

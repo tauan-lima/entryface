@@ -22,16 +22,43 @@ export type FaceAccessInput = {
   steps: (FaceSamplePayload & { direction: Direction })[];
 };
 
-/** "granted": pode passar; "inactive": aluno desativado; "expired": plano vencido. */
-export type AccessStatus = "granted" | "inactive" | "expired";
+/** "granted": pode passar; "inactive": morador desativado. */
+export type AccessStatus = "granted" | "inactive";
 
 export type AccessResult = {
   granted: boolean;
   status: AccessStatus;
-  /** A catraca confirmou a liberação. Só pode ser true quando `granted`. */
-  turnstileOpened: boolean;
-  member: { name: string; plan: string; planExpiresAt: string | null };
+  /** A cancela confirmou a abertura. Só pode ser true quando `granted`. */
+  gateOpened: boolean;
+  resident: { name: string; unit: string; vehiclePlate: string | null };
 };
+
+/** Números de cada etapa da decisão (espelha `AccessTrace` da API). */
+export type AccessTrace = {
+  challengeValid: boolean;
+  liveness: {
+    passed: boolean;
+    baseline: { yaw: number; pitch: number } | null;
+    thresholds: { yaw: number; pitch: number };
+    steps: {
+      expected: Direction | null;
+      received: Direction;
+      pose: { yaw: number; pitch: number } | null;
+      horizontal: number | null;
+      vertical: number | null;
+      passed: boolean;
+    }[];
+  } | null;
+  match: {
+    threshold: number;
+    totalResidents: number;
+    candidates: { rank: number; distance: number; withinThreshold: boolean }[];
+  } | null;
+  sameFace: { threshold: number; distances: number[]; passed: boolean } | null;
+  denial: string | null;
+};
+
+export type AccessExplanation = { trace: AccessTrace; result: AccessResult | null };
 
 export class ApiError extends Error {
   constructor(
@@ -104,7 +131,7 @@ export async function apiRequest<T>(
   return data as T;
 }
 
-/** Tela da catraca: identificação pelo rosto, sem login. */
+/** Tela da cancela: identificação pelo rosto, sem login. */
 export const accessApi = {
   /** Desafio de prova de vida: direções sorteadas pelo servidor, uso único. */
   createChallenge() {
@@ -115,6 +142,10 @@ export const accessApi = {
   },
   passWithFace(input: FaceAccessInput) {
     return apiRequest<AccessResult>("/access/face", { method: "POST", body: input });
+  },
+  /** Demonstração: mesma decisão de `passWithFace`, com os números de cada etapa. */
+  explainFace(input: FaceAccessInput) {
+    return apiRequest<AccessExplanation>("/access/face/explain", { method: "POST", body: input });
   },
 };
 

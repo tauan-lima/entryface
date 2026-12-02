@@ -1,3 +1,4 @@
+// Cancela do estacionamento: abre por GATE_OPEN_MS quando a API chama GET /open.
 #include <ESP8266WiFi.h>
 #include <ESP8266mDNS.h>
 #include <ESP8266WebServer.h>
@@ -9,11 +10,16 @@ const char* ssid = "Galaxy A115641";
 const char* password = "...";
 const char* hostname = "meu-esp";
 
+// Servo SG90 que levanta a cancela.
 const byte pinoServo = D7;
-const int anguloInicial = 180;
+const int anguloFechada = 180;
+const int anguloAberta = 0;
 
-bool catracaState = false;
-unsigned long catracaUntil = 0;
+// Tempo com a cancela levantada: o bastante para o carro passar.
+const unsigned long GATE_OPEN_MS = 10000;
+
+bool gateOpen = false;
+unsigned long gateCloseAt = 0;
 
 ESP8266WebServer server(80);
 
@@ -28,25 +34,20 @@ void handleOptions() {
   sendWithCORS(200, "text/plain", "OK");
 }
 
-void passagem() {
-  catracaState = true;
-  catracaUntil = millis() + 4000;          // agenda, não bloqueia
-  changeTicket();                              
+void applyGate() {
+  microServo.write(gateOpen ? anguloAberta : anguloFechada);
+}
+
+void openGate() {
+  gateOpen = true;
+  gateCloseAt = millis() + GATE_OPEN_MS;   // agenda o fechamento, não bloqueia
+  applyGate();
   sendWithCORS(200, "text/plain", "OK");
 }
 
-void changeTicket() {
-  microServo.write(catracaState ? 0 : 180);
-}
-
-// void changeTicket() {
-//   digitalWrite(ledOpen,  catracaState ? HIGH : LOW);
-//   digitalWrite(ledClose, catracaState ? LOW  : HIGH);
-// }
-
 void setup() {
   microServo.attach(pinoServo);
-  microServo.write(anguloInicial);
+  applyGate();
 
   Serial.begin(115200);
   WiFi.begin(ssid, password);
@@ -59,8 +60,8 @@ void setup() {
     Serial.println("mDNS ok");
   }
 
-  server.on("/",     HTTP_GET,     [](){ sendWithCORS(200, "text/plain", "ESP online. Use /open"); });
-  server.on("/open", HTTP_GET,     passagem);
+  server.on("/",     HTTP_GET,     [](){ sendWithCORS(200, "text/plain", "Cancela online. Use /open"); });
+  server.on("/open", HTTP_GET,     openGate);
   server.on("/open", HTTP_OPTIONS, handleOptions);
   server.onNotFound([](){ sendWithCORS(404, "text/plain", "Comando nao reconhecido"); });
 
@@ -69,9 +70,10 @@ void setup() {
 }
 
 void loop() {
-  if (catracaState && millis() >= catracaUntil) {
-    catracaState = false;
-    changeTicket();
+  // Subtração em vez de comparação direta: continua certa quando millis() dá a volta (~49 dias).
+  if (gateOpen && (long)(millis() - gateCloseAt) >= 0) {
+    gateOpen = false;
+    applyGate();
   }
   server.handleClient();
   MDNS.update();

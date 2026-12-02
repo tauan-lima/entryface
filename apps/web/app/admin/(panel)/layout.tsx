@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { AdminHeader } from "@/components/admin/admin-header";
 import { RequireAuth } from "@/components/auth/require-auth";
 
-export const metadata: Metadata = { title: "Alunos | EntryFace" };
+export const metadata: Metadata = { title: "Moradores | EntryFace" };
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   return (
