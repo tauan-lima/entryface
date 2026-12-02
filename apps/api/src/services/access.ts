@@ -1,26 +1,28 @@
 import { env } from "../env";
 import { euclideanDistance } from "../lib/face";
 import type { FaceAccessInput } from "../schemas/access";
+import { openGate } from "./gate";
 import { consumeChallenge, verifyMovements } from "./liveness";
-import { accessStatus, findClosestMember, registerAccess, toIsoDate } from "./members";
-import { openTurnstile } from "./turnstile";
+import { accessStatus, findClosestResident, registerAccess } from "./residents";
 
 export class AccessDeniedError extends Error {}
+
+const delay = (ms: number) => (ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : null);
 
 const LIVENESS_FAILED = "Não foi possível confirmar que é uma pessoa real. Siga as setas na câmera.";
 const CHALLENGE_EXPIRED = "O tempo para a verificação acabou. Tente de novo.";
 const NOT_RECOGNIZED = "Rosto não reconhecido";
 
 /**
- * Passagem na catraca:
+ * Passagem na cancela:
  * 1. O desafio (direções sorteadas pelo servidor) precisa existir, estar no prazo e ser usado uma vez.
  * 2. Os pontos faciais de cada passo precisam mostrar a cabeça virada para a direção pedida
  *    (uma foto não muda a geometria do rosto e falha aqui).
- * 3. O rosto de frente identifica o aluno entre todos os cadastrados, e o rosto de
+ * 3. O rosto de frente identifica o morador entre todos os cadastrados, e o rosto de
  *    cada passo precisa ser da mesma pessoa (impede trocar de pessoa no meio).
- * 4. Com o aluno ativo e o plano em dia, a catraca é liberada.
+ * 4. Com o morador ativo, espera GATE_OPEN_DELAY_MS (1,5 s) e manda a cancela abrir.
  */
-export async function passTurnstile(input: FaceAccessInput) {
+export async function passGate(input: FaceAccessInput) {
   const challenge = consumeChallenge(input.challengeId);
   if (!challenge) throw new AccessDeniedError(CHALLENGE_EXPIRED);
 
@@ -28,7 +30,7 @@ export async function passTurnstile(input: FaceAccessInput) {
     throw new AccessDeniedError(LIVENESS_FAILED);
   }
 
-  const match = await findClosestMember(input.neutral.descriptor);
+  const match = await findClosestResident(input.neutral.descriptor);
   if (!match) throw new AccessDeniedError(NOT_RECOGNIZED);
 
   const sameFace = input.steps.every(
@@ -36,19 +38,16 @@ export async function passTurnstile(input: FaceAccessInput) {
   );
   if (!sameFace) throw new AccessDeniedError(NOT_RECOGNIZED);
 
-  const { member } = match;
-  const status = accessStatus(member);
-  const turnstileOpened = status === "granted" ? await openTurnstile() : false;
-  if (turnstileOpened) await registerAccess(member.id);
+  const { resident } = match;
+  const status = accessStatus(resident);
+  if (status === "granted") await delay(env.GATE_OPEN_DELAY_MS);
+  const gateOpened = status === "granted" ? await openGate() : false;
+  if (gateOpened) await registerAccess(resident.id);
 
   return {
     granted: status === "granted",
     status,
-    turnstileOpened,
-    member: {
-      name: member.name,
-      plan: member.plan,
-      planExpiresAt: toIsoDate(member.planExpiresAt),
-    },
+    gateOpened,
+    resident: { name: resident.name, unit: resident.unit, vehiclePlate: resident.vehiclePlate },
   };
 }

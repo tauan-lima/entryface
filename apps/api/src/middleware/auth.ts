@@ -3,7 +3,7 @@ import { ADMIN_SUBJECT, verifyToken } from "../lib/jwt";
 
 /**
  * Exige `Authorization: Bearer <jwt>` válido emitido no login administrativo.
- * Protege o cadastro de alunos; a catraca (/access) é pública.
+ * Protege o cadastro de moradores; a cancela (/access) é pública.
  */
 export const adminGuard = createMiddleware(async (c, next) => {
   const header = c.req.header("Authorization");

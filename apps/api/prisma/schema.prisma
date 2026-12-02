@@ -1,4 +1,4 @@
-// Schema do EntryFace (Prisma ORM 7): catraca de academia com reconhecimento facial.
+// Schema do EntryFace (Prisma ORM 7): cancela de estacionamento de condomínio com reconhecimento facial.
 // A URL do banco fica em prisma.config.ts (DATABASE_URL).
 
 generator client {
@@ -10,8 +10,8 @@ datasource db {
   provider = "postgresql"
 }
 
-/// Aluno da academia. A catraca identifica o aluno pelo rosto e libera se o plano estiver em dia.
-model Member {
+/// Morador do condomínio. A cancela identifica o morador pelo rosto e abre se o cadastro estiver ativo.
+model Resident {
   id    String  @id @default(cuid())
   name  String
   /// Só os 11 dígitos, sem pontuação.
@@ -19,22 +19,22 @@ model Member {
   email String?
   phone String?
 
-  /// Nome do plano mostrado na catraca (ex.: "Mensal", "Anual").
-  plan          String
-  /// Último dia em que o plano vale. Sem data, o plano não vence.
-  planExpiresAt DateTime? @map("plan_expires_at") @db.Date
-  /// Aluno desativado não passa na catraca, mesmo com o plano em dia.
-  active        Boolean   @default(true)
+  /// Unidade do morador mostrada na cancela (ex.: "Bloco B, apto 302").
+  unit         String
+  /// Placa do veículo, só informativa. Guardada sem hífen e em maiúsculas (ex.: "ABC1D23").
+  vehiclePlate String? @map("vehicle_plate")
+  /// Morador desativado não passa na cancela.
+  active       Boolean @default(true)
 
   /// Descriptor facial (128 floats) cifrado com AES-256-GCM. Dado biométrico: nunca em texto puro.
   faceDescriptor String @map("face_descriptor")
 
-  /// Última vez que a catraca foi liberada para o aluno.
+  /// Última vez que a cancela foi aberta para o morador.
   lastAccessAt DateTime? @map("last_access_at")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
   @@index([name])
-  @@map("members")
+  @@map("residents")
 }

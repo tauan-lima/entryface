@@ -15,7 +15,7 @@ const envSchema = z.object({
   JWT_SECRET: z.string().min(32, "JWT_SECRET precisa ter ao menos 32 caracteres"),
   JWT_EXPIRES_IN_SECONDS: z.coerce.number().int().positive().default(3600),
 
-  // Senha da área administrativa (cadastro de alunos).
+  // Senha da área da portaria (cadastro de moradores).
   ADMIN_PASSWORD: z.string().min(8, "ADMIN_PASSWORD precisa ter ao menos 8 caracteres"),
 
   FACE_ENCRYPTION_KEY: z
@@ -25,8 +25,8 @@ const envSchema = z.object({
       "FACE_ENCRYPTION_KEY precisa ter 32 bytes em base64 (openssl rand -base64 32)",
     ),
 
-  // Endereço da catraca na rede local. A API chama http://<TURNSTILE_IP>/open.
-  TURNSTILE_IP: z
+  // Endereço da cancela na rede local. A API chama http://<GATE_IP>/open.
+  GATE_IP: z
     .string()
     .trim()
     .refine((value) => {
@@ -35,28 +35,17 @@ const envSchema = z.object({
       } catch {
         return false;
       }
-    }, "TURNSTILE_IP precisa ser um IP ou host (ex.: 10.162.191.162 ou 10.162.191.162:8080)"),
-  TURNSTILE_TIMEOUT_MS: z.coerce.number().int().min(100).max(30_000).default(3000),
-
-  // Fuso da academia: define qual é "hoje" ao conferir o vencimento do plano.
-  GYM_TIMEZONE: z
-    .string()
-    .default("America/Sao_Paulo")
-    .refine((value) => {
-      try {
-        new Intl.DateTimeFormat("en-CA", { timeZone: value });
-        return true;
-      } catch {
-        return false;
-      }
-    }, "GYM_TIMEZONE precisa ser um fuso IANA (ex.: America/Sao_Paulo)"),
+    }, "GATE_IP precisa ser um IP ou host (ex.: 10.162.191.162 ou 10.162.191.162:8080)"),
+  GATE_TIMEOUT_MS: z.coerce.number().int().min(100).max(30_000).default(3000),
+  // Pausa entre concluir a prova de vida e mandar a cancela abrir.
+  GATE_OPEN_DELAY_MS: z.coerce.number().int().min(0).max(10_000).default(1500),
 
   FACE_MATCH_THRESHOLD: z.coerce.number().positive().max(1).default(0.5),
   // Bloqueio do login administrativo após senhas erradas seguidas.
   MAX_LOGIN_ATTEMPTS: z.coerce.number().int().positive().default(5),
   LOCKOUT_MINUTES: z.coerce.number().int().positive().default(15),
 
-  // Prova de vida na catraca: quantas direções a pessoa precisa olhar.
+  // Prova de vida na cancela: quantas direções a pessoa precisa olhar.
   LIVENESS_STEPS: z.coerce.number().int().min(1).max(4).default(2),
   // Tempo para concluir o desafio depois de recebê-lo.
   LIVENESS_CHALLENGE_TTL_SECONDS: z.coerce.number().int().min(10).max(600).default(60),

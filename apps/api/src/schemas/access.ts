@@ -14,9 +14,9 @@ const faceSampleSchema = z.object({
 });
 
 /**
- * Passagem na catraca com prova de vida: leitura de frente (`neutral`) e uma
+ * Passagem na cancela com prova de vida: leitura de frente (`neutral`) e uma
  * leitura para cada direção do desafio, na ordem sorteada pelo servidor.
- * Não há email nem documento: o aluno é identificado só pelo rosto.
+ * Não há email nem documento: o morador é identificado só pelo rosto.
  */
 export const faceAccessSchema = z.object({
   challengeId: z.uuid("Desafio inválido"),

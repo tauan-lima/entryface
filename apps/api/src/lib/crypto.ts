@@ -3,7 +3,7 @@ import { env } from "../env";
 
 /**
  * Criptografia simétrica AES-256-GCM para dados sensíveis em repouso
- * (descriptors faciais dos alunos).
+ * (descriptors faciais dos moradores).
  *
  * Formato salvo no banco: "v1:<iv>:<authTag>:<ciphertext>" (partes em base64).
  * - IV aleatório de 12 bytes por operação (recomendado para GCM).
