@@ -1,38 +1,45 @@
 import { describe, expect, it } from "bun:test";
-import { validateMemberFields } from "@/components/admin/member-form-dialog";
-import { formatCpf, formatDate } from "@/lib/format";
+import { validateResidentFields } from "@/components/admin/resident-form-dialog";
+import { formatCpf, normalizePlate } from "@/lib/format";
 
 const valid = {
   name: "Maria Silva",
   cpf: "529.982.247-25",
   email: "",
   phone: "",
-  plan: "Mensal",
-  planExpiresAt: "",
+  unit: "Bloco B, apto 302",
+  vehiclePlate: "",
   active: true,
 };
 
-describe("validateMemberFields", () => {
+describe("validateResidentFields", () => {
   it("aceita dados válidos com os campos opcionais em branco", () => {
-    expect(validateMemberFields(valid)).toEqual({});
+    expect(validateResidentFields(valid)).toEqual({});
+  });
+
+  it("aceita placa antiga e Mercosul, com ou sem hífen", () => {
+    expect(validateResidentFields({ ...valid, vehiclePlate: "abc-1234" })).toEqual({});
+    expect(validateResidentFields({ ...valid, vehiclePlate: "ABC1D23" })).toEqual({});
   });
 
   it("aponta cada campo inválido", () => {
     expect(
-      validateMemberFields({
+      validateResidentFields({
         ...valid,
         name: "M",
         cpf: "529.982.247-26",
         email: "x",
         phone: "abc",
-        plan: " ",
+        unit: " ",
+        vehiclePlate: "AB12345",
       }),
     ).toEqual({
       name: "Informe o nome",
       cpf: "CPF inválido",
       email: "Email inválido",
       phone: "Telefone inválido",
-      plan: "Informe o plano",
+      unit: "Informe a unidade",
+      vehiclePlate: "Placa inválida",
     });
   });
 });
@@ -45,8 +52,8 @@ describe("formatação", () => {
     expect(formatCpf("529.982.247-25999")).toBe("529.982.247-25");
   });
 
-  it("mostra a data no formato brasileiro sem mudar o dia", () => {
-    expect(formatDate("2026-12-31")).toBe("31/12/2026");
-    expect(formatDate(null)).toBeNull();
+  it("normaliza a placa como a API guarda", () => {
+    expect(normalizePlate("abc-1d23")).toBe("ABC1D23");
+    expect(normalizePlate(" abc 1234 ")).toBe("ABC1234");
   });
 });

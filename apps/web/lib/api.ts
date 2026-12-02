@@ -22,15 +22,15 @@ export type FaceAccessInput = {
   steps: (FaceSamplePayload & { direction: Direction })[];
 };
 
-/** "granted": pode passar; "inactive": aluno desativado; "expired": plano vencido. */
-export type AccessStatus = "granted" | "inactive" | "expired";
+/** "granted": pode passar; "inactive": morador desativado. */
+export type AccessStatus = "granted" | "inactive";
 
 export type AccessResult = {
   granted: boolean;
   status: AccessStatus;
-  /** A catraca confirmou a liberação. Só pode ser true quando `granted`. */
-  turnstileOpened: boolean;
-  member: { name: string; plan: string; planExpiresAt: string | null };
+  /** A cancela confirmou a abertura. Só pode ser true quando `granted`. */
+  gateOpened: boolean;
+  resident: { name: string; unit: string; vehiclePlate: string | null };
 };
 
 export class ApiError extends Error {
@@ -104,7 +104,7 @@ export async function apiRequest<T>(
   return data as T;
 }
 
-/** Tela da catraca: identificação pelo rosto, sem login. */
+/** Tela da cancela: identificação pelo rosto, sem login. */
 export const accessApi = {
   /** Desafio de prova de vida: direções sorteadas pelo servidor, uso único. */
   createChallenge() {

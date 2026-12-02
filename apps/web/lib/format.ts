@@ -1,4 +1,4 @@
-/** Formatação para exibição (o banco guarda só os dígitos do CPF e datas AAAA-MM-DD). */
+/** Formatação para exibição (o banco guarda só os dígitos do CPF e a placa sem hífen). */
 
 export function onlyDigits(value: string) {
   return value.replace(/\D/g, "");
@@ -13,11 +13,9 @@ export function formatCpf(value: string) {
     .replace(/\.(\d{3})(\d{1,2})$/, ".$1-$2");
 }
 
-/** "2026-12-31" -> "31/12/2026" (sem passar por Date, para não mudar de dia com o fuso). */
-export function formatDate(isoDate: string | null) {
-  if (!isoDate) return null;
-  const [year, month, day] = isoDate.split("-");
-  return `${day}/${month}/${year}`;
+/** "abc-1d23" -> "ABC1D23": o formato em que a API guarda a placa. */
+export function normalizePlate(value: string) {
+  return value.replace(/[\s-]/g, "").toUpperCase();
 }
 
 export function formatDateTime(iso: string | null) {

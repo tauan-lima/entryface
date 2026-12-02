@@ -1,5 +1,5 @@
-import { TurnstileKiosk } from "@/components/kiosk/turnstile-kiosk";
+import { GateKiosk } from "@/components/kiosk/gate-kiosk";
 
 export default function Home() {
-  return <TurnstileKiosk />;
+  return <GateKiosk />;
 }

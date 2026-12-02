@@ -1,5 +1,5 @@
-import { MembersView } from "@/components/admin/members-view";
+import { ResidentsView } from "@/components/admin/residents-view";
 
-export default function MembersPage() {
-  return <MembersView />;
+export default function ResidentsPage() {
+  return <ResidentsView />;
 }

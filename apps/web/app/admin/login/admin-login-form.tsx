@@ -53,11 +53,11 @@ export function AdminLoginForm() {
 
   return (
     <AuthShell
-      title="Recepção"
-      description="Entre com a senha da recepção para cadastrar e editar alunos."
+      title="Portaria"
+      description="Entre com a senha da portaria para cadastrar e editar moradores."
       footer={
         <Link href="/" className="font-medium text-foreground underline underline-offset-4">
-          Voltar para a catraca
+          Voltar para a cancela
         </Link>
       }
     >
