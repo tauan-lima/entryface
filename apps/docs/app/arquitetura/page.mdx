@@ -103,7 +103,7 @@ Middlewares globais: `logger` (fora dos testes), `secureHeaders`, CORS restrito 
 O sketch `cancela.ino` roda num ESP8266 na rede local:
 
 - `GET /open` levanta a cancela por 10 segundos (`GATE_OPEN_MS`) e responde `200 OK` na hora. O fechamento é agendado no `loop()`, sem bloquear o servidor.
-- Dois LEDs (`D2` fechada, `D5` aberta) mostram o estado. Para uma cancela real, troque o LED de abertura pelo relé do motor.
+- Um servo SG90 no pino `D7` levanta a cancela (180° fechada, 0° aberta). Para uma cancela real, troque o servo pelo relé do motor.
 - `GET /` responde que a cancela está online.
 
 A API espera uma resposta 2xx em até `GATE_TIMEOUT_MS` (padrão 3000 ms). Sem resposta ou com erro, a tela avisa que a cancela não respondeu e o acesso não é registrado.

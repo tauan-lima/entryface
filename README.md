@@ -113,7 +113,7 @@ yaw = −a     (lado)        pitch = b     (cima/baixo)
 O firmware fica em `apps/cancela/cancela.ino`. Preencha `ssid` e `password` do Wi-Fi, grave na placa pela Arduino IDE e coloque o IP mostrado no monitor serial em `GATE_IP`. O ESP8266:
 
 - responde a `GET http://<GATE_IP>/open`;
-- levanta a cancela por 10 segundos (`GATE_OPEN_MS`) e fecha sozinho. Hoje o sketch acende LEDs (`D5` aberta, `D2` fechada); numa cancela real, ligue o relé do motor no lugar do LED de abertura;
+- levanta a cancela por 10 segundos (`GATE_OPEN_MS`) e fecha sozinho. O sketch move um servo SG90 no pino `D7` (180° fechada, 0° aberta); numa cancela real, ligue o relé do motor no lugar do servo;
 - devolve 200 na hora, dentro do prazo de `GATE_TIMEOUT_MS` (padrão 3000 ms) que a API espera.
 
 A API só chama o ESP8266 depois que todas as verificações passam e o morador está ativo, e espera `GATE_OPEN_DELAY_MS` (padrão 1500 ms) depois da prova de vida antes de mandar abrir. O resultado aparece num modal de tela cheia com nome, unidade e placa do morador. Se o ESP8266 não responder no prazo ou devolver erro, a tela mostra "A cancela não respondeu. Procure a portaria." e o acesso não é registrado. Quando a cancela abre, a API grava o horário em `lastAccessAt`.

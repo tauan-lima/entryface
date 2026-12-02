@@ -2,12 +2,18 @@
 #include <ESP8266WiFi.h>
 #include <ESP8266mDNS.h>
 #include <ESP8266WebServer.h>
+#include <Servo.h>
+
+Servo microServo;
 
 const char* ssid = "Galaxy A115641";
 const char* password = "...";
 const char* hostname = "meu-esp";
-const byte ledClose = D2;
-const byte ledOpen  = D5;
+
+// Servo SG90 que levanta a cancela.
+const byte pinoServo = D7;
+const int anguloFechada = 180;
+const int anguloAberta = 0;
 
 // Tempo com a cancela levantada: o bastante para o carro passar.
 const unsigned long GATE_OPEN_MS = 10000;
@@ -28,22 +34,20 @@ void handleOptions() {
   sendWithCORS(200, "text/plain", "OK");
 }
 
-void applyLeds() {
-  digitalWrite(ledOpen,  gateOpen ? HIGH : LOW);
-  digitalWrite(ledClose, gateOpen ? LOW  : HIGH);
+void applyGate() {
+  microServo.write(gateOpen ? anguloAberta : anguloFechada);
 }
 
 void openGate() {
   gateOpen = true;
   gateCloseAt = millis() + GATE_OPEN_MS;   // agenda o fechamento, não bloqueia
-  applyLeds();
+  applyGate();
   sendWithCORS(200, "text/plain", "OK");
 }
 
 void setup() {
-  pinMode(ledClose, OUTPUT);
-  pinMode(ledOpen,  OUTPUT);
-  applyLeds();
+  microServo.attach(pinoServo);
+  applyGate();
 
   Serial.begin(115200);
   WiFi.begin(ssid, password);
@@ -69,7 +73,7 @@ void loop() {
   // Subtração em vez de comparação direta: continua certa quando millis() dá a volta (~49 dias).
   if (gateOpen && (long)(millis() - gateCloseAt) >= 0) {
     gateOpen = false;
-    applyLeds();
+    applyGate();
   }
   server.handleClient();
   MDNS.update();
