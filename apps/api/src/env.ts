@@ -45,6 +45,13 @@ const envSchema = z.object({
   MAX_LOGIN_ATTEMPTS: z.coerce.number().int().positive().default(5),
   LOCKOUT_MINUTES: z.coerce.number().int().positive().default(15),
 
+  // Liga POST /access/face/explain, que devolve os números do reconhecimento (distâncias,
+  // poses). Só para demonstração: deixa de fora em produção.
+  DEMO_MODE: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true"),
+
   // Prova de vida na cancela: quantas direções a pessoa precisa olhar.
   LIVENESS_STEPS: z.coerce.number().int().min(1).max(4).default(2),
   // Tempo para concluir o desafio depois de recebê-lo.

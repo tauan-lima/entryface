@@ -1,7 +1,8 @@
 import { Hono } from "hono";
 import { validate } from "../lib/validation";
 import { faceAccessSchema } from "../schemas/access";
-import { AccessDeniedError, passGate } from "../services/access";
+import { env } from "../env";
+import { AccessDeniedError, explainGate, passGate } from "../services/access";
 import { ChallengeUnavailableError, createChallenge } from "../services/liveness";
 
 /** Rotas usadas pela tela da cancela (sem login: o morador é identificado pelo rosto). */
@@ -24,4 +25,9 @@ export const accessRoutes = new Hono()
       if (error instanceof AccessDeniedError) return c.json({ error: error.message }, 401);
       throw error;
     }
+  })
+  // Demonstração: mesma decisão de /face, com os números de cada etapa. Desligada por padrão.
+  .post("/face/explain", validate("json", faceAccessSchema), async (c) => {
+    if (!env.DEMO_MODE) return c.json({ error: "Rota não encontrada" }, 404);
+    return c.json(await explainGate(c.req.valid("json")), 200);
   });

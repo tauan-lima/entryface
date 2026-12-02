@@ -1,10 +1,14 @@
 import { randomInt, randomUUID } from "node:crypto";
 import {
+  DEFAULT_THRESHOLDS,
   estimatePose,
   matchesDirection,
+  poseOffset,
   randomDirections,
   type Direction,
   type Point,
+  type Pose,
+  type Thresholds,
 } from "@repo/liveness";
 import { env } from "../env";
 
@@ -58,27 +62,77 @@ export function consumeChallenge(challengeId: string): Challenge | null {
 
 export type MovementStep = { direction: Direction; landmarks: Point[] };
 
+export type MovementExplanation = {
+  passed: boolean;
+  /** Pose de frente (referência). Null se os pontos faciais não formam um rosto válido. */
+  baseline: Pose | null;
+  thresholds: Thresholds;
+  steps: {
+    expected: Direction | null;
+    received: Direction;
+    /** Null se os pontos do passo não formam um rosto válido. */
+    pose: Pose | null;
+    /** Movimento em múltiplos do limite (|valor| >= 1 conta como movimento). */
+    horizontal: number | null;
+    vertical: number | null;
+    passed: boolean;
+  }[];
+};
+
 /**
  * Confere se cada passo mostra a cabeça virada para a direção sorteada,
- * na ordem sorteada, em relação à pose de frente.
+ * na ordem sorteada, em relação à pose de frente, e devolve os números do cálculo.
  */
+export function explainMovements(
+  challenge: Challenge,
+  neutralLandmarks: Point[],
+  steps: MovementStep[],
+): MovementExplanation {
+  // Pontos faciais com geometria impossível não são um rosto válido: pose fica nula.
+  const poseOrNull = (landmarks: Point[]) => {
+    try {
+      return estimatePose(landmarks);
+    } catch {
+      return null;
+    }
+  };
+
+  const baseline = poseOrNull(neutralLandmarks);
+  const explained = steps.map((step, index) => {
+    const pose = poseOrNull(step.landmarks);
+    const offset = pose && baseline ? poseOffset(pose, baseline, DEFAULT_THRESHOLDS) : null;
+    const expected = challenge.directions[index] ?? null;
+    return {
+      expected,
+      received: step.direction,
+      pose,
+      horizontal: offset?.horizontal ?? null,
+      vertical: offset?.vertical ?? null,
+      passed:
+        !!pose &&
+        !!baseline &&
+        step.direction === expected &&
+        matchesDirection(pose, baseline, step.direction, DEFAULT_THRESHOLDS),
+    };
+  });
+
+  return {
+    passed:
+      steps.length === challenge.directions.length &&
+      baseline !== null &&
+      explained.every((step) => step.passed),
+    baseline,
+    thresholds: DEFAULT_THRESHOLDS,
+    steps: explained,
+  };
+}
+
 export function verifyMovements(
   challenge: Challenge,
   neutralLandmarks: Point[],
   steps: MovementStep[],
 ): boolean {
-  if (steps.length !== challenge.directions.length) return false;
-  try {
-    const baseline = estimatePose(neutralLandmarks);
-    return steps.every(
-      (step, index) =>
-        step.direction === challenge.directions[index] &&
-        matchesDirection(estimatePose(step.landmarks), baseline, step.direction),
-    );
-  } catch {
-    // Pontos faciais com geometria impossível: não é um rosto válido.
-    return false;
-  }
+  return explainMovements(challenge, neutralLandmarks, steps).passed;
 }
 
 /** Só para testes. */

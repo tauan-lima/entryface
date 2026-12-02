@@ -46,24 +46,27 @@ export async function findClosestResident(
   descriptor: FaceDescriptor,
   { excludeId, threshold = env.FACE_MATCH_THRESHOLD }: { excludeId?: string; threshold?: number } = {},
 ) {
+  const [best] = await rankResidents(descriptor, { excludeId });
+  if (!best || best.distance > threshold) return null;
+  return best;
+}
+
+/** Todos os moradores ordenados do rosto mais parecido para o menos parecido. */
+export async function rankResidents(
+  descriptor: FaceDescriptor,
+  { excludeId }: { excludeId?: string } = {},
+) {
   const residents = await prisma.resident.findMany({
     where: excludeId ? { id: { not: excludeId } } : undefined,
     select: { ...residentSelect, faceDescriptor: true },
   });
 
-  let best: { resident: (typeof residents)[number]; stored: FaceDescriptor; distance: number } | null =
-    null;
-  for (const resident of residents) {
-    const stored = openDescriptor(resident.faceDescriptor);
-    const distance = euclideanDistance(stored, descriptor);
-    if (distance <= threshold && (!best || distance < best.distance)) {
-      best = { resident, stored, distance };
-    }
-  }
-  if (!best) return null;
-
-  const { faceDescriptor: _sealed, ...resident } = best.resident;
-  return { resident, descriptor: best.stored, distance: best.distance };
+  return residents
+    .map(({ faceDescriptor, ...resident }) => {
+      const stored = openDescriptor(faceDescriptor);
+      return { resident, descriptor: stored, distance: euclideanDistance(stored, descriptor) };
+    })
+    .sort((a, b) => a.distance - b.distance);
 }
 
 /** Um rosto só pode pertencer a um morador, senão a cancela não sabe quem é quem. */
