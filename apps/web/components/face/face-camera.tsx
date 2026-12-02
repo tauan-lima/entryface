@@ -13,6 +13,7 @@ import {
 import { estimatePose, type Direction } from "@repo/liveness";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { LandmarkOverlay } from "@/components/face/landmark-overlay";
 import { cameraErrorMessage, FaceCaptureError } from "@/lib/face/descriptor";
 import { captureDescriptor, detectFace, loadFaceEngine, type FaceSample } from "@/lib/face/engine";
 import {
@@ -54,6 +55,10 @@ type FaceCameraProps = {
   autoCapture?: boolean;
   /** Tempo máximo para cada movimento do desafio. */
   stepTimeoutMs?: number;
+  /** Desenha os pontos faciais sobre o vídeo (demonstração). */
+  showLandmarks?: boolean;
+  /** Avisado quando a leitura de frente termina, antes do desafio de movimento. */
+  onNeutral?: (neutral: FaceSample) => void;
 };
 
 /** Giro lateral máximo (sem referência) para considerar que a pessoa está de frente. */
@@ -103,10 +108,13 @@ export function FaceCamera({
   requestChallenge,
   autoCapture = false,
   stepTimeoutMs = 8000,
+  showLandmarks = false,
+  onNeutral,
 }: FaceCameraProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const onUnavailableRef = useRef(onUnavailable);
+  const onNeutralRef = useRef(onNeutral);
   const attemptRef = useRef<() => void>(() => {});
   const disabledRef = useRef(disabled);
   // Captura automática: "armada" até disparar; rearma quando o rosto sai do quadro.
@@ -123,6 +131,7 @@ export function FaceCamera({
 
   useEffect(() => {
     onUnavailableRef.current = onUnavailable;
+    onNeutralRef.current = onNeutral;
     disabledRef.current = disabled;
   });
 
@@ -238,6 +247,7 @@ export function FaceCamera({
     try {
       const neutral = await captureDescriptor(video, { samples, onProgress: setProgress });
       let result: FaceCaptureResult = { neutral };
+      onNeutralRef.current?.(neutral);
 
       if (requestChallenge) {
         let challenge: LivenessChallenge;
@@ -315,8 +325,10 @@ export function FaceCamera({
           playsInline
         />
 
+        {showLandmarks && <LandmarkOverlay videoRef={videoRef} />}
+
         {/* Guia oval para enquadrar o rosto */}
-        {phase !== "error" && phase !== "challenge" && (
+        {!showLandmarks && phase !== "error" && phase !== "challenge" && (
           <div
             aria-hidden
             className="pointer-events-none absolute inset-0 m-auto h-[70%] w-[45%] rounded-[50%] border-2 border-dashed border-white/70"

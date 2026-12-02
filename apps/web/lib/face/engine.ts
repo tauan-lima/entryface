@@ -4,6 +4,7 @@
  */
 import type { Point } from "@repo/liveness";
 import { averageDescriptors, averagePoints, FaceCaptureError } from "./descriptor";
+import { publishLandmarks } from "./landmark-feed";
 
 type FaceApi = typeof import("@vladmandic/face-api");
 
@@ -64,10 +65,9 @@ export async function detectFace(video: HTMLVideoElement): Promise<FaceDetection
     .detectAllFaces(video, detectorOptions(faceapi))
     .withFaceLandmarks();
   const [only] = results;
-  return {
-    count: results.length,
-    landmarks: results.length === 1 && only ? toPoints(only.landmarks.positions) : null,
-  };
+  const landmarks = results.length === 1 && only ? toPoints(only.landmarks.positions) : null;
+  publishLandmarks(landmarks);
+  return { count: results.length, landmarks };
 }
 
 async function scanSample(video: HTMLVideoElement): Promise<FaceSample | null> {
@@ -79,11 +79,13 @@ async function scanSample(video: HTMLVideoElement): Promise<FaceSample | null> {
 
   if (results.length > 1) throw new FaceCaptureError("multiple-faces");
   const [result] = results;
-  if (!result) return null;
-  return {
-    descriptor: Array.from(result.descriptor),
-    landmarks: toPoints(result.landmarks.positions),
-  };
+  if (!result) {
+    publishLandmarks(null);
+    return null;
+  }
+  const landmarks = toPoints(result.landmarks.positions);
+  publishLandmarks(landmarks);
+  return { descriptor: Array.from(result.descriptor), landmarks };
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

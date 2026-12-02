@@ -33,6 +33,33 @@ export type AccessResult = {
   resident: { name: string; unit: string; vehiclePlate: string | null };
 };
 
+/** Números de cada etapa da decisão (espelha `AccessTrace` da API). */
+export type AccessTrace = {
+  challengeValid: boolean;
+  liveness: {
+    passed: boolean;
+    baseline: { yaw: number; pitch: number } | null;
+    thresholds: { yaw: number; pitch: number };
+    steps: {
+      expected: Direction | null;
+      received: Direction;
+      pose: { yaw: number; pitch: number } | null;
+      horizontal: number | null;
+      vertical: number | null;
+      passed: boolean;
+    }[];
+  } | null;
+  match: {
+    threshold: number;
+    totalResidents: number;
+    candidates: { rank: number; distance: number; withinThreshold: boolean }[];
+  } | null;
+  sameFace: { threshold: number; distances: number[]; passed: boolean } | null;
+  denial: string | null;
+};
+
+export type AccessExplanation = { trace: AccessTrace; result: AccessResult | null };
+
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
@@ -115,6 +142,10 @@ export const accessApi = {
   },
   passWithFace(input: FaceAccessInput) {
     return apiRequest<AccessResult>("/access/face", { method: "POST", body: input });
+  },
+  /** Demonstração: mesma decisão de `passWithFace`, com os números de cada etapa. */
+  explainFace(input: FaceAccessInput) {
+    return apiRequest<AccessExplanation>("/access/face/explain", { method: "POST", body: input });
   },
 };
 
